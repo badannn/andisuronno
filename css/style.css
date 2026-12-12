@@ -1,0 +1,332 @@
+/* =====================================================================
+   ANDIȘURONNO: styles
+   Built for iPhone Safari first. Sections:
+   1. Tokens   2. Base   3. LIQUID GLASS   4. Splash   5. Views & brand
+   6. Dock     7. Reviews   8. Buy   9. Bottle   10. About   11. Surprise
+   ===================================================================== */
+
+/* ---------- 1. Tokens ---------- */
+:root {
+  color-scheme: dark;
+  --ink: #fff;
+  --ink-soft: rgba(255, 255, 255, .72);
+  --gold: #e9c27a;
+  --bg-grad: linear-gradient(180deg, #1d0703 0%, #4a1503 28%, #6a2606 42%, #94501c 53.5%, #6a2606 62%, #3c1103 80%, #170602 100%);
+  --ui: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+  --thin: "Josefin Sans", var(--ui);
+  --spring: cubic-bezier(.34, 1.56, .64, 1);   /* overshoot, like iOS */
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  /* phone tilt, set from JavaScript (-1..1). Moves the light on the glass */
+  --tx: 0;
+  --ty: 0;
+}
+
+/* ---------- 2. Base ---------- */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: #1d0703 var(--bg-grad); color: var(--ink); font-family: var(--ui); overflow: hidden; }
+body { -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; overscroll-behavior: none; }
+button, a { font: inherit; color: inherit; text-decoration: none; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+img { display: block; -webkit-user-drag: none; }
+svg { display: block; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* =====================================================================
+   3. LIQUID GLASS
+   Four layers stacked on one element:
+     a) backdrop-filter: blurs + saturates whatever is behind (the 3D bottle)
+     b) a faint white tint, lighter at the top
+     c) ::before: a soft highlight that slides when you tilt the phone (--tx/--ty)
+     d) ::after: a 1px rim lit brighter on the edges facing the light
+   Plus a "squish" spring on press, like iOS 26 buttons.
+   ===================================================================== */
+.glass {
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .05) 45%, rgba(255, 255, 255, .08));
+  background-color: rgba(70, 32, 22, .22);
+  -webkit-backdrop-filter: blur(18px) saturate(135%) brightness(1.04);
+          backdrop-filter: blur(18px) saturate(135%) brightness(1.04);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, .35),
+    inset 0 -1px 1px rgba(255, 255, 255, .08),
+    0 12px 32px -8px rgba(0, 0, 0, .45),
+    0 2px 6px rgba(0, 0, 0, .18);
+}
+.glass::before {               /* c) moving sheen */
+  content: "";
+  position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(130% 90% at calc(25% + var(--ty) * 45%) calc(-10% + var(--tx) * 35%),
+              rgba(255, 255, 255, .26), rgba(255, 255, 255, 0) 55%);
+  mix-blend-mode: screen;
+}
+.glass::after {                /* d) rim light */
+  content: "";
+  position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  padding: 1px;
+  background: linear-gradient(calc(150deg + var(--ty) * 50deg),
+              rgba(255, 255, 255, .75), rgba(255, 255, 255, .12) 30%,
+              rgba(255, 255, 255, .04) 60%, rgba(255, 255, 255, .45));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask-composite: exclude;
+}
+/* the squish */
+.press { transition: transform .45s var(--spring), filter .3s; }
+.press:active { transform: scale(.94); filter: brightness(1.15); transition-duration: .12s; }
+
+/* ---------- 4. Splash ---------- */
+#splash {
+  position: fixed; inset: 0; z-index: 50;
+  display: grid; place-items: center;
+  background: radial-gradient(120% 60% at 50% 52%, #2c1608 0%, #160803 55%, #0b0403 100%);
+  transition: opacity .8s var(--ease), visibility .8s;
+}
+#splash.done { opacity: 0; visibility: hidden; }
+/* the logo is used as a stencil; the white rises from the bottom as --p goes 0% → 100% */
+.splash-logo {
+  --p: 0%;
+  width: min(48vw, 280px);
+  aspect-ratio: 2368 / 509;
+  background: linear-gradient(to top, #fff var(--p), #6b625d var(--p));
+  -webkit-mask: url("../assets/andisuronno-wordmark.png") center / contain no-repeat;
+          mask: url("../assets/andisuronno-wordmark.png") center / contain no-repeat;
+  filter: drop-shadow(0 0 18px rgba(255, 190, 120, calc(var(--glow, 0) * .5)));
+  transition: transform 1s var(--ease);
+}
+#splash.done .splash-logo { transform: scale(1.06); }
+
+/* ---------- 5. Views & brand ---------- */
+.view {
+  position: fixed; inset: 0;
+  opacity: 0; transform: translateY(14px) scale(.985);
+  transition: opacity .55s var(--ease), transform .7s var(--ease);
+  pointer-events: none;
+}
+.view.active { opacity: 1; transform: none; pointer-events: auto; }
+/* scroll still works, the bar is just invisible (like on iPhone) */
+.view { scrollbar-width: none; }
+.view::-webkit-scrollbar { display: none; }
+.view > * { pointer-events: auto; }
+
+.brand { position: relative; z-index: 2; text-align: center; padding-top: calc(var(--safe-t) + 7.2svh); pointer-events: none; }
+.brand .wordmark { width: 46vw; max-width: 260px; margin: 0 auto; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .25)); }
+.kicker {
+  margin: 1.6svh 0 0; font-family: var(--thin); font-weight: 400; text-transform: uppercase;
+  font-size: clamp(12px, 3.6vw, 16px); letter-spacing: .62em; padding-left: .62em; color: var(--ink);
+}
+.brand--small { padding-top: calc(var(--safe-t) + 3svh); }
+.brand--small .lockup { display: flex; align-items: flex-end; justify-content: center; gap: 6px; }
+.brand--small .icon { height: clamp(36px, 8.2vw, 46px); width: auto; }
+.brand--small .wordmark { width: 34vw; max-width: 200px; margin: 0; }
+.brand--small .kicker { margin-top: 1.2svh; font-size: clamp(11px, 3.2vw, 14px); }
+
+/* the "Reviews ⌄" / "Home ⌄" links */
+.scroll-cue {
+  display: grid; justify-items: center; gap: 2px; margin: 0 auto;
+  font-family: var(--thin); font-size: clamp(16px, 4.6vw, 20px); letter-spacing: .12em;
+}
+.scroll-cue svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.scroll-cue svg { animation: nudge 2.4s var(--ease) infinite; }
+.scroll-cue--up svg { animation-name: nudge-up; }
+@keyframes nudge { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(4px); } }
+@keyframes nudge-up { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-4px); } }
+.home-link { position: absolute; left: 0; right: 0; bottom: calc(var(--safe-b) + 3svh); width: max-content; }
+
+/* ---------- HOME ---------- */
+#view-home { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; scroll-behavior: smooth; overscroll-behavior: contain; }
+.hero { position: relative; height: 100svh; touch-action: pan-y; }
+.hero .scroll-cue { position: absolute; left: 0; right: 0; bottom: calc(var(--safe-b) + 3.2svh); width: max-content; }
+
+/* ---------- 6. Dock (swipe between Bottle / Buy / About) ---------- */
+.dock {
+  position: absolute; left: 0; right: 0; top: 79.5svh; height: 84px; transform: translateY(-50%);
+  touch-action: pan-y;
+}
+.dock-item {
+  position: absolute; top: 50%; left: 50%;
+  display: grid; place-items: center;
+  height: var(--h); width: var(--w); border-radius: 999px;
+  transform: translate(calc(-50% + var(--x)), -50%);
+  transition: transform .55s var(--ease), width .55s var(--ease), height .55s var(--ease), opacity .4s;
+  background-color: rgba(70, 30, 20, .28);
+}
+.dock-item .lbl {
+  position: absolute; font-size: clamp(22px, 6.6vw, 30px); font-weight: 700; letter-spacing: -.01em;
+  opacity: 0; transform: scale(.7); transition: opacity .3s, transform .5s var(--spring);
+}
+.dock-item .ico { width: 46%; height: 46%; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: opacity .25s, transform .5s var(--spring); }
+.dock-item.is-active .lbl { opacity: 1; transform: none; }
+.dock-item.is-active .ico { opacity: 0; transform: scale(.4); }
+.dock-item.is-far .ico { stroke-width: 2.2; }
+
+/* ---------- 7. Reviews ---------- */
+.reviews { position: relative; min-height: 100svh; padding: 0 5.5vw calc(var(--safe-b) + 18svh); }
+.reviews .brand { position: sticky; top: 0; padding-bottom: 2svh; z-index: 3; }
+.reviews .brand::before {     /* frosted strip so cards slide under the title */
+  content: ""; position: absolute; inset: 0 -6vw -3svh; z-index: -1;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  -webkit-mask: linear-gradient(#000 60%, transparent); mask: linear-gradient(#000 60%, transparent);
+}
+.rating { display: flex; align-items: center; gap: 14px; border-radius: 26px; padding: 16px 20px; margin: 2svh 0 16px; }
+.rating .big { font-size: 44px; font-weight: 700; line-height: 1; }
+.rating .meta { display: grid; gap: 4px; font-size: 13px; color: var(--ink-soft); }
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+.review {
+  border-radius: 30px; padding: 16px 18px 12px;
+  opacity: 0; transform: translateY(24px) scale(.97);
+  transition: opacity .7s var(--ease), transform .8s var(--spring);
+}
+.review.in { opacity: 1; transform: none; }
+.review .top { display: flex; align-items: center; gap: 14px; }
+.avatar {
+  flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
+  background: #d9d6d4; color: #4a2a1a; font-weight: 700; font-size: 17px;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.review .name { flex: 1; min-width: 0; font-size: clamp(18px, 5vw, 24px); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stars { display: flex; gap: 2px; flex: none; }
+.star { width: clamp(19px, 5.2vw, 26px); height: clamp(19px, 5.2vw, 26px); }
+.star circle { fill: #fff; }
+.star path { fill: #7b3b22; }
+.star.off circle { fill: none; stroke: #fff; stroke-width: 1.6; }
+.star.off path { fill: #fff; }
+.review .text { margin: 18px 0 14px; font-size: clamp(19px, 5.3vw, 23px); line-height: 1.3; }
+.review .ago { text-align: right; font-size: 13px; color: var(--ink-soft); }
+.reviews .scroll-cue--up { margin-top: 5svh; }
+/* progressive blur at the bottom edge, like iOS lists */
+.fade-blur {
+  position: fixed; left: 0; right: 0; bottom: 0; height: 16svh; pointer-events: none; z-index: 4;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  -webkit-mask: linear-gradient(transparent, #000 85%); mask: linear-gradient(transparent, #000 85%);
+  opacity: 0; transition: opacity .4s;
+}
+#view-home.in-reviews .fade-blur { opacity: 1; }
+
+/* ---------- 8. Buy ---------- */
+.buy { position: absolute; right: 5vw; left: 5vw; top: 25svh; display: grid; justify-items: end; }
+.buy .picker, .buy .btn-pill { width: 58vw; max-width: 330px; }
+.price-title {
+  margin: 0; font-size: clamp(48px, 16vw, 74px); font-weight: 800; letter-spacing: -.02em; line-height: .9;
+  margin-right: -1vw; white-space: nowrap;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, .25);
+}
+.has-3d .price-title { color: transparent; text-shadow: none; } /* the 3D copy behind the bottle shows instead */
+.price { margin: 10px 0 0; font-size: clamp(26px, 7.6vw, 34px); font-weight: 400; }
+.price sup { font-size: .5em; margin-right: 2px; }
+.tagline { margin: 4.5svh 0 0; text-align: right; font-family: var(--thin); font-weight: 300; font-size: clamp(20px, 5.6vw, 26px); line-height: 1.3; }
+.picker {
+  margin-top: 4svh; width: 100%; border-radius: 30px; overflow: hidden;
+  transition: border-radius .4s var(--ease);
+}
+.picker-head { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 15px 22px; font-size: clamp(19px, 5.2vw, 24px); font-weight: 700; }
+.picker-head svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; transition: transform .5s var(--spring); }
+.picker.open .picker-head svg { transform: rotate(180deg); }
+.picker-list {
+  list-style: none; margin: 0; padding: 0 12px;
+  display: grid; grid-template-rows: 0fr; overflow: hidden;
+  max-height: 0; transition: max-height .55s var(--ease);
+}
+.picker.open .picker-list { max-height: 420px; }
+.picker-list li { padding: 14px 10px; border-top: 1px solid rgba(255, 255, 255, .15); cursor: pointer; transition: background .2s; border-radius: 14px; }
+.picker-list li:active { background: rgba(255, 255, 255, .08); }
+.picker-list li b { font-size: clamp(19px, 5.2vw, 24px); }
+.picker-list li[aria-selected="true"] { display: none; }   /* the chosen size is already in the header */
+.picker-list small { display: block; margin-top: 6px; font-size: 14px; line-height: 1.35; text-align: center; color: var(--ink-soft); }
+.picker-list small.inline { display: inline; margin-left: 8px; font-size: 13px; white-space: nowrap; }
+#view-buy .home-link { transition: opacity .3s; }
+#view-buy:has(.picker.open) .home-link { opacity: 0; pointer-events: none; }
+.picker-list li[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.btn-pill {
+  display: grid; place-items: center; width: 100%; min-height: 70px; margin-top: 18px; border-radius: 999px;
+  font-size: clamp(24px, 7vw, 31px); font-weight: 700; background-color: rgba(90, 40, 25, .25);
+}
+
+/* ---------- 9. The Bottle ---------- */
+.touch-layer { position: absolute; inset: 0; touch-action: none; }
+.hotspots { position: absolute; inset: 0; pointer-events: none; }
+.hotspot {
+  position: absolute; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px;
+  pointer-events: auto; display: grid; place-items: center;
+  transition: opacity .3s;
+}
+.hotspot::before {             /* the white dot */
+  content: ""; width: 14px; height: 14px; border-radius: 50%; background: #fff;
+  box-shadow: 0 0 10px 3px rgba(255, 255, 255, .55), 0 0 0 4px rgba(255, 255, 255, .18);
+}
+.hotspot::after {              /* pulsing ring */
+  content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #fff;
+  animation: ping 2.4s var(--ease) infinite; animation-delay: var(--d, 0s);
+}
+@keyframes ping { 0% { transform: scale(1); opacity: .9; } 70%, 100% { transform: scale(3); opacity: 0; } }
+.hotspot.hide { opacity: 0; pointer-events: none; }
+.hotspot.seen::before { background: var(--gold); }
+.hint {
+  position: absolute; left: 0; right: 0; bottom: calc(var(--safe-b) + 13svh); margin: 0; text-align: center;
+  font-family: var(--thin); font-size: 14px; letter-spacing: .06em; color: var(--ink-soft); transition: opacity .4s;
+}
+.info-card {
+  position: absolute; left: 4.5vw; right: 4.5vw; bottom: calc(var(--safe-b) + 3svh);
+  border-radius: 34px; padding: 22px 22px 14px; text-align: center;
+  background-color: rgba(40, 14, 6, .35);
+  transform: translateY(30px) scale(.96); opacity: 0;
+  transition: transform .6s var(--spring), opacity .35s;
+}
+.info-card.show { transform: none; opacity: 1; }
+.info-card .wordmark { width: 52%; margin: 4px auto 10px; }
+.info-card h2 { margin: 0 0 8px; font-size: 21px; font-weight: 700; }
+.info-card p { margin: 0 auto; max-width: 34ch; font-size: 16px; line-height: 1.42; color: rgba(255, 255, 255, .9); }
+.info-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 13px; color: var(--ink-soft); }
+.icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+.icon-btn svg { width: 22px; height: 22px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.icon-btn:active { background: rgba(255, 255, 255, .1); }
+.info-card .close { position: absolute; top: 8px; right: 8px; }
+#view-bottle.focused .brand, #view-bottle.focused .hint, #view-bottle.focused .home-link { opacity: 0; pointer-events: none; }
+#view-bottle .brand, #view-bottle .home-link { transition: opacity .4s; }
+
+/* ---------- 10. About ---------- */
+#view-about { overflow-y: auto; }
+#view-about .home-link { position: static; margin: 0 auto calc(var(--safe-b) + 4svh); }
+.about {
+  margin: 5svh 6.5vw 4svh; border-radius: 34px; padding: 6svh 9vw 3svh; text-align: center;
+  background-color: rgba(60, 20, 10, .25);
+}
+.exe { display: grid; justify-items: center; gap: 10px; margin-bottom: 4svh; }
+/* icon and wordmark exactly the same width, so the type lines up under the logo */
+.exe-icon, .exe-word { width: min(42%, 170px); height: auto; }
+.about p { font-size: clamp(16px, 4.6vw, 19px); line-height: 1.45; margin: 0 0 1em; }
+.about footer { margin-top: 4svh; font-size: 14px; line-height: 1.5; color: rgba(255, 255, 255, .6); }
+
+/* ---------- 11. Surprise ---------- */
+#confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.surprise {
+  position: absolute; inset: 0; display: grid; align-content: space-between; justify-items: center; text-align: center;
+  padding: calc(var(--safe-t) + 7svh) 7vw calc(var(--safe-b) + 4svh);
+}
+.surprise h1 {
+  margin: 1.4svh 0 0; font-size: clamp(40px, 12vw, 60px); font-weight: 800; line-height: 1; letter-spacing: -.02em;
+  background: linear-gradient(180deg, #fff 30%, #f3d999 75%, #c39a4c); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.surprise .lead { margin: 0; font-size: clamp(17px, 4.8vw, 20px); line-height: 1.4; }
+.surprise .receipt { margin: 10px 0 0; font-size: 13px; color: var(--ink-soft); letter-spacing: .04em; }
+.surprise .btn-pill { width: min(80vw, 340px); min-height: 62px; font-size: 23px; }
+.surprise > div { display: grid; justify-items: center; }
+.surprise h1 { padding-bottom: .12em; }
+.surprise .lead { padding: 14px 18px; border-radius: 22px; background: rgba(20, 6, 2, .35); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+
+/* big screens: keep it phone-shaped in the middle */
+@media (min-aspect-ratio: 3/4) {
+  .view, .dock { --col: min(100vw, 56svh); }
+  .view { left: calc(50% - var(--col) / 2); right: auto; width: var(--col); }
+  .brand .wordmark { width: calc(var(--col) * .46); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition-duration: .01s !important; }
+}
