@@ -141,7 +141,8 @@ dragToSpin($('#bottleTouch'), { onTap: () => { if (focused >= 0) closeInfo(); } 
 // Dock: iOS-style switcher. Swipe or tap the circles; tap the pill to open.
 // ---------------------------------------------------------------------
 const ICONS = {
-  bottle: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.3 9.3a2.8 2.8 0 0 1 5.4 1c0 1.9-2.7 2.4-2.7 4"/><circle cx="12" cy="17.4" r=".6" fill="#fff"/></svg>',
+  // outline of the bottle from the logo (assets/bottle-icon.svg)
+  bottle: '<svg class="ico ico-bottle" viewBox="-26 -3 97 97"><path d="M10.5,1q0,-1 1,-1h22q1,0 1,1v9q0,1 -1,1h-4.5v9q0,4 4,4.5h7.5q4.5,0 4.5,4.5v59q0,3 -3,3h-39q-3,0 -3,-3v-59q0,-4.5 4.5,-4.5h7.5q4,-0.5 4,-4.5v-9h-4.5q-1,0 -1,-1z"/></svg>',
   buy: '<svg class="ico" viewBox="0 0 24 24"><path d="M5 8h14l-1 11.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 19.5z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg>',
   about: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r=".6" fill="#fff"/></svg>'
 };
@@ -301,6 +302,8 @@ function openInfo(i) {
   $('#infoText').textContent = h.text;
   $('#infoCount').textContent = `${focused + 1} / ${HOTSPOTS.length}`;
   card.hidden = false; requestAnimationFrame(() => card.classList.add('show'));
+  // tell the 3D camera how much screen is free above the card (offsetTop ignores the slide-in animation)
+  bottle.setFocusArea(card.offsetTop / bottleView.clientHeight);
   bottleView.classList.add('focused');
   bottle.focus(focused); haptic();
 }

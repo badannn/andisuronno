@@ -476,6 +476,41 @@ export function createBottle(canvas, onProgress = () => {}) {
     });
   }
 
+  // ---------- white highlight for the dots ----------
+  // When a dot is open, the ink inside its boxes (text, drawings) glows white and the rest of the label dims a bit.
+  const IMG_W = 1536, IMG_H = 2048;
+  const mkHL = () => ({ amt: { value: 0 }, rects: { value: Array.from({ length: 4 }, () => new THREE.Vector4(-1, -1, -1, -1)) } });
+  const HL = { front: mkHL(), back: mkHL(), band: mkHL(), cap: mkHL() };
+  HL.band.rects.value[0].set(0, 0, 1, 1);
+  let medalMat = null, goldMat = null;
+  function patchHighlight(mat, hl) {
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.uHi = hl.amt; sh.uniforms.uHiR = hl.rects;
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uHi;\nuniform vec4 uHiR[4];')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        if (uHi > 0.001) {
+          float inR = 0.0;
+          for (int i = 0; i < 4; i++) {
+            vec4 r = uHiR[i];
+            vec2 q = smoothstep(r.xy - 0.004, r.xy + 0.004, vMapUv) * (1.0 - smoothstep(r.zw - 0.004, r.zw + 0.004, vMapUv));
+            inR = max(inR, q.x * q.y);
+          }
+          // "ink" = anything darker or greyer than the gold paper (letters, lines, the silver katanas)
+          vec3 c = diffuseColor.rgb;
+          float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          float mx = max(c.r, max(c.g, c.b));
+          float sat = (mx - min(c.r, min(c.g, c.b))) / max(mx, 1e-3);
+          float ink = max(smoothstep(0.30, 0.12, lum), smoothstep(0.45, 0.2, sat));
+          float k = inR * ink * uHi;
+          diffuseColor.rgb *= 1.0 - 0.45 * uHi * (1.0 - k);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.0), k);
+          totalEmissiveRadiance += vec3(1.0) * k * 1.7;
+        }`);
+    };
+    mat.needsUpdate = true;
+  }
+
   const ready = Promise.all([
     tex('label-front.jpg'), tex('cap-mask.png', false), pixels('cap-height.png'), pixels('cap-crest.png'),
     image('exepublisher-word.png'), image('exepublisher-icon.png'), tex('label-front-mr.png', false), tex('label-front-height.png', false),
@@ -500,6 +535,8 @@ export function createBottle(canvas, onProgress = () => {}) {
     Object.assign(backLabel.material, { map: backTex, roughnessMap: backMR, metalnessMap: backMR, bumpMap: backH });
     backLabel.position.y = LY; backLabel.rotation.y = Math.PI;
     bottle.add(backLabel);
+    patchHighlight(label.material, HL.front);
+    patchHighlight(backLabel.material, HL.back);
 
     const band = new THREE.Mesh(new THREE.CylinderGeometry(R + .008, R + .008, .57, 160, 1, true),
       new THREE.MeshPhysicalMaterial({ ...neckBand(exeWord), metalness: 1, roughness: 1, bumpScale: 1.5, clearcoat: .12, clearcoatRoughness: .35, envMapIntensity: 1 }));
@@ -510,6 +547,8 @@ export function createBottle(canvas, onProgress = () => {}) {
       new THREE.MeshPhysicalMaterial({ ...medallion(exeIcon), alphaTest: .5, metalness: 1, roughness: 1, bumpScale: 4, clearcoat: .15, clearcoatRoughness: .3, envMapIntensity: 1 }));
     medal.position.y = 6.895;
     bottle.add(medal);
+    patchHighlight(band.material, HL.band);
+    medalMat = medal.material; medalMat.emissive.set(0xffffff); medalMat.emissiveIntensity = 0;
 
     // engraved wordmark on all four cap faces
     const fw = CW * .86, fh = fw * wordH.h / wordH.w;
@@ -522,7 +561,8 @@ export function createBottle(canvas, onProgress = () => {}) {
       p.setZ(i, -.028 * smoothstep(wordH.d[(py * wordH.w + px) * 4] / 255, .2, .75));
     }
     g.computeVertexNormals();
-    const goldFill = new THREE.MeshStandardMaterial({ color: 0xd9a64a, metalness: 1, roughness: .32, envMapIntensity: 1.3 });
+    const goldFill = new THREE.MeshStandardMaterial({ color: 0xd9a64a, metalness: 1, roughness: .32, envMapIntensity: 1.3, emissive: 0xffffff, emissiveIntensity: 0 });
+    goldMat = goldFill;
     [0, Math.PI / 2, Math.PI, -Math.PI / 2].forEach(r => {
       const f = new THREE.Mesh(g, goldFill);
       f.position.set(Math.sin(r) * (CW / 2 - .0008), CY, Math.cos(r) * (CW / 2 - .0008));
@@ -603,22 +643,31 @@ export function createBottle(canvas, onProgress = () => {}) {
   let yaw = pose.yaw, yawVel = 0, dragging = false, lastDrag = -10;
   let scrollShift = 0;                   // home > reviews scroll parallax (0..1)
   const tilt = { x: 0, y: 0, tx: 0, ty: 0 }; // phone tilt, -1..1
-  let focusIdx = -1;
+  let focusIdx = -1, focusStart = 0;
   const camPos = new THREE.Vector3(0, 0, CAM_Z), camLook = new THREE.Vector3();
   const goalPos = new THREE.Vector3(), goalLook = new THREE.Vector3();
 
   const wrapNear = (a, ref) => a + Math.round((ref - a) / (Math.PI * 2)) * Math.PI * 2;
 
   // ---------- cap: tap to unscrew and lift it ----------
-  let capT = 0, capGoal = 0;
+  // home: tap to unscrew and set it aside. Cap dot ('show'): unscrew, lift straight up, drag to spin it 360°.
+  let capT = 0, capGoal = 0, capStyle = 'home';
+  let capSpin = 0, capSpinVel = 0, capDragging = false;
   const smoother = t => t * t * t * (t * (t * 6 - 15) + 10);
-  const LIFT = TURNS * PITCH;
+  const LIFT = TURNS * PITCH, SHOW_LIFT = .38;
   function placeCap() {
+    if (capStyle === 'show') {
+      const u = smoother(Math.min(capT / .7, 1)), q = smoother(Math.max(0, (capT - .7) / .3));
+      capGroup.rotation.set(0, u * TURNS * Math.PI * 2 + capSpin, 0);
+      capGroup.position.set(0, u * LIFT + q * SHOW_LIFT, 0);
+      return;
+    }
     const u = smoother(Math.min(capT / .6, 1));
     const q = smoother(Math.max(0, (capT - .6) / .4));
     capGroup.rotation.set(0, u * TURNS * Math.PI * 2, q * .22);
     capGroup.position.set(q * .5, u * LIFT + q * 1.5, 0);
   }
+  const capFocused = () => focusIdx >= 0 && HOTSPOTS[focusIdx].id === 'cap';
 
   // ---------- sloshing ----------
   const slosh = { tx: 0, tz: 0, vx: 0, vz: 0, wAz: 0, wPol: 0, aAz: 0, aPol: 0, az: null, pol: 0, e: 0 };
@@ -666,6 +715,20 @@ export function createBottle(canvas, onProgress = () => {}) {
   // ---------- hotspots: 3D points projected to screen pixels ----------
   const hsLocal = HOTSPOTS.map(h => ({ p: new THREE.Vector3(...h.p), n: new THREE.Vector3(...h.n) }));
   const hsScreen = HOTSPOTS.map(() => ({ x: 0, y: 0, visible: false }));
+  // what the camera frames for each dot: the centre and size of its highlight boxes
+  const focusInfo = HOTSPOTS.map(h => {
+    const hi = h.hi || {};
+    if (hi.r) {
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const r of hi.r) { x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[2]); y1 = Math.max(y1, r[3]); }
+      const s = hi.part === 'back' ? -1 : 1;           // the back label is turned around
+      const x = ((x0 + x1) / 2 / IMG_W - .5) * LW * s, y = LY + (.5 - (y0 + y1) / 2 / IMG_H) * LH;
+      return { c: new THREE.Vector3(x, y, faceZ(x) * s), n: new THREE.Vector3(0, 0, s),
+        w: Math.max(1.3, (x1 - x0) / IMG_W * LW), h: Math.max(.45, (y1 - y0) / IMG_H * LH) };
+    }
+    return { c: new THREE.Vector3(...(hi.c || h.p)), n: new THREE.Vector3(...h.n), w: hi.w || 2, h: hi.h || 1 };
+  });
+  let areaTop = .6; // how much of the screen (from the top) is free above the info card
   const tmpV = new THREE.Vector3(), tmpN = new THREE.Vector3(), nMat = new THREE.Matrix3();
   function toWorld(i, outP, outN) {
     outP.copy(hsLocal[i].p); bottle.localToWorld(outP);
@@ -685,7 +748,8 @@ export function createBottle(canvas, onProgress = () => {}) {
   // ---------- main loop ----------
   const clock = new THREE.Clock();
   const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
-  const focusP = new THREE.Vector3(), focusN = new THREE.Vector3(), right = new THREE.Vector3();
+  const focusP = new THREE.Vector3(), focusN = new THREE.Vector3(), upW = new THREE.Vector3(), qTmp = new THREE.Quaternion();
+  const goalUp = new THREE.Vector3(0, 1, 0), camUp = new THREE.Vector3(0, 1, 0);
   let onFrame = () => {};
 
   renderer.setAnimationLoop(() => {
@@ -719,29 +783,56 @@ export function createBottle(canvas, onProgress = () => {}) {
     }
     spinner.rotation.y = yaw;
 
-    if (capT !== capGoal) {
-      const step = Math.min(raw, .1) / 2.8;
+    // cap: show style is quick (≈1 s off, ≈0.7 s back on); the spin settles square to the bottle before screwing back
+    if (capStyle === 'show') {
+      if (!capDragging) {
+        if (capGoal && capFocused()) { capSpin += capSpinVel * dt; capSpinVel *= Math.exp(-dt * 2.4); }
+        else { capSpinVel = 0; capSpin = damp(capSpin, Math.round(capSpin / (Math.PI / 2)) * Math.PI / 2, 9, dt); }
+      }
+    }
+    if (capT !== capGoal || capStyle === 'show') {
+      const dur = capStyle !== 'show' ? 2.8 : capGoal ? 1.05 : .7;
+      const step = Math.min(raw, .1) / dur;
       capT = capGoal > capT ? Math.min(capGoal, capT + step) : Math.max(capGoal, capT - step);
       placeCap();
+      if (capStyle === 'show' && capT === 0 && !capGoal) { capStyle = 'home'; capSpin = 0; placeCap(); }
     }
     scene.updateMatrixWorld();
     updateSlosh(dt, t);
 
-    // camera: normally fixed; when a hotspot is open it flies in close
+    // camera: normally fixed; when a dot is open it faces that spot straight on,
+    // turns with the bottle so the label reads upright, and fits it into the space above the card
     if (focusIdx >= 0) {
-      toWorld(focusIdx, focusP, focusN);
-      const d = 6.4 * cur.s;
-      goalPos.copy(focusN).add(tmpV.set(0, 0, 1)).normalize().multiplyScalar(d).add(focusP);
-      right.set(1, 0, 0).applyAxisAngle(tmpN.set(0, 0, 1), 0);
-      goalLook.copy(focusP).addScaledVector(right, -.75 * cur.s).add(tmpV.set(0, -.35 * cur.s, 0));
+      const f = focusInfo[focusIdx];
+      focusP.copy(f.c);
+      let fh = f.h;
+      if (capFocused()) { const py = capGroup.position.y; focusP.y += py * .55; fh += py * 1.1; } // keep the lifted cap + the neck below it in frame
+      bottle.localToWorld(focusP);
+      nMat.getNormalMatrix(bottle.matrixWorld); focusN.copy(f.n).applyMatrix3(nMat).normalize();
+      upW.set(0, 1, 0).applyQuaternion(bottle.getWorldQuaternion(qTmp));
+      const tanH = Math.tan(FOV * Math.PI / 360), avail = Math.max(.3, areaTop - .05);
+      const d = Math.max(f.w * 1.2 / (2 * tanH * camera.aspect), fh * 1.35 / (2 * tanH * avail)) * cur.s;
+      const lift = (.5 - areaTop / 2) * 2 * d * tanH;  // move the spot up, into the middle of the free area
+      goalLook.copy(focusP).addScaledVector(upW, -lift);
+      goalPos.copy(goalLook).addScaledVector(focusN, d);
+      goalUp.copy(upW);
     } else {
-      goalPos.set(0, 0, CAM_Z); goalLook.set(0, 0, 0);
+      goalPos.set(0, 0, CAM_Z); goalLook.set(0, 0, 0); goalUp.set(0, 1, 0);
     }
     const kc = focusIdx >= 0 ? 2.6 : 3.2;
     camPos.set(damp(camPos.x, goalPos.x, kc, dt), damp(camPos.y, goalPos.y, kc, dt), damp(camPos.z, goalPos.z, kc, dt));
     camLook.set(damp(camLook.x, goalLook.x, kc, dt), damp(camLook.y, goalLook.y, kc, dt), damp(camLook.z, goalLook.z, kc, dt));
+    camUp.set(damp(camUp.x, goalUp.x, kc, dt), damp(camUp.y, goalUp.y, kc, dt), damp(camUp.z, goalUp.z, kc, dt)).normalize();
+    camera.up.copy(camUp);
     camera.position.copy(camPos); camera.lookAt(camLook);
     camera.updateMatrixWorld();
+
+    // white highlight: fades in on the part this dot is about, holds, then fades out again
+    const HOLD = 3; // seconds (from the tap) the white stays before fading out
+    const part = focusIdx >= 0 && t - focusStart < HOLD ? HOTSPOTS[focusIdx].hi?.part : null;
+    for (const key in HL) HL[key].amt.value = damp(HL[key].amt.value, key === part ? 1 : 0, key === part ? 2.4 : 1.8, dt);
+    if (medalMat) medalMat.emissiveIntensity = HL.band.amt.value * .2;
+    if (goldMat) goldMat.emissiveIntensity = HL.cap.amt.value * 1.4;
 
     placeTitle(dt);
     projectHotspots();
@@ -757,20 +848,38 @@ export function createBottle(canvas, onProgress = () => {}) {
     setScroll(v) { scrollShift = v; },
     setTitleRect(r) { titleRect = r && r.w > 0 ? r : null; },
     setTilt(x, y) { tilt.tx = THREE.MathUtils.clamp(x, -1, 1); tilt.ty = THREE.MathUtils.clamp(y, -1, 1); },
-    dragStart() { dragging = true; yawVel = 0; },
+    // on the cap dot, dragging spins the lifted cap instead of the bottle
+    dragStart() { if (capFocused()) { capDragging = true; capSpinVel = 0; } else { dragging = true; yawVel = 0; } },
     dragMove(dxPixels, dtSec) {
       const d = dxPixels / innerWidth * Math.PI * 1.6;
+      if (capDragging) { capSpin += d * 1.4; capSpinVel = dtSec > 0 ? d * 1.4 / dtSec : 0; return; }
       yaw += d; yawVel = dtSec > 0 ? d / dtSec : 0; lastDrag = clock.elapsedTime;
     },
-    dragEnd() { dragging = false; yawVel = THREE.MathUtils.clamp(yawVel, -9, 9); lastDrag = clock.elapsedTime; },
+    dragEnd() {
+      if (capDragging) { capDragging = false; capSpinVel = THREE.MathUtils.clamp(capSpinVel, -12, 12); return; }
+      dragging = false; yawVel = THREE.MathUtils.clamp(yawVel, -9, 9); lastDrag = clock.elapsedTime;
+    },
     hitCap(clientX, clientY) {
       ptr.set(clientX / innerWidth * 2 - 1, -clientY / innerHeight * 2 + 1);
       ray.setFromCamera(ptr, camera);
       return ray.intersectObject(capGroup, true).length > 0;
     },
-    toggleCap() { capGoal = capGoal ? 0 : 1; return !!capGoal; },
+    toggleCap() { if (capStyle === 'show') return false; capGoal = capGoal ? 0 : 1; return !!capGoal; },
     closeCap() { capGoal = 0; },
-    focus(i) { focusIdx = i; },
+    focus(i) {
+      focusIdx = i; focusStart = clock.elapsedTime; capDragging = false;
+      if (capFocused()) {
+        if (capStyle !== 'show') { capStyle = 'show'; capT = Math.min(capT, .7); } // (from home's set-aside pose: drop straight onto the neck)
+        capGoal = 1;
+      } else if (capStyle === 'show') capGoal = 0; // another dot / closed: screw it back on
+
+      const hi = i >= 0 ? HOTSPOTS[i].hi : null;
+      if (hi?.r && HL[hi.part]) HL[hi.part].rects.value.forEach((v, k) => {
+        const r = hi.r[k]; // pixels on the label image → 0..1 texture coordinates
+        r ? v.set(r[0] / IMG_W, 1 - r[3] / IMG_H, r[2] / IMG_W, 1 - r[1] / IMG_H) : v.set(-1, -1, -1, -1);
+      });
+    },
+    setFocusArea(fracFromTop) { areaTop = fracFromTop; },
     onFrame(fn) { onFrame = fn; }
   };
 }
