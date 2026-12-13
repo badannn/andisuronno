@@ -558,10 +558,19 @@ export function createBottle(canvas, onProgress = () => {}) {
     for (let i = 0; i < p.count; i++) {
       const px = Math.min(wordH.w - 1, Math.round(uv.getX(i) * (wordH.w - 1)));
       const py = Math.min(wordH.h - 1, Math.round((1 - uv.getY(i)) * (wordH.h - 1)));
-      p.setZ(i, -.028 * smoothstep(wordH.d[(py * wordH.w + px) * 4] / 255, .2, .75));
+      // -.004 base: the gold never sits flush with the black face (flush surfaces flicker = the gold "glitter" glitch)
+      p.setZ(i, -.004 - .026 * smoothstep(wordH.d[(py * wordH.w + px) * 4] / 255, .2, .75));
     }
     g.computeVertexNormals();
     const goldFill = new THREE.MeshStandardMaterial({ color: 0xd9a64a, metalness: 1, roughness: .32, envMapIntensity: 1.3, emissive: 0xffffff, emissiveIntensity: 0 });
+    // and the gold only exists inside the letters (a hair wider than the holes in the black face, so no seams)
+    goldFill.onBeforeCompile = sh => {
+      sh.uniforms.uMask = capMask;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGUv;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGUv = uv;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGUv;\nuniform sampler2D uMask;')
+        .replace('void main() {', 'void main() {\n  if (texture2D(uMask, vGUv).r < 0.4) discard;');
+    };
     goldMat = goldFill;
     [0, Math.PI / 2, Math.PI, -Math.PI / 2].forEach(r => {
       const f = new THREE.Mesh(g, goldFill);
@@ -643,7 +652,7 @@ export function createBottle(canvas, onProgress = () => {}) {
   let yaw = pose.yaw, yawVel = 0, dragging = false, lastDrag = -10;
   let scrollShift = 0;                   // home > reviews scroll parallax (0..1)
   const tilt = { x: 0, y: 0, tx: 0, ty: 0 }; // phone tilt, -1..1
-  let focusIdx = -1, focusStart = 0;
+  let focusIdx = -1, focusStart = 0, calm = 0;
   const camPos = new THREE.Vector3(0, 0, CAM_Z), camLook = new THREE.Vector3();
   const goalPos = new THREE.Vector3(), goalLook = new THREE.Vector3();
 
@@ -757,7 +766,10 @@ export function createBottle(canvas, onProgress = () => {}) {
 
     // gentle float, plus the phone's tilt
     tilt.x = damp(tilt.x, tilt.tx, 6, dt); tilt.y = damp(tilt.y, tilt.ty, 6, dt);
-    const bob = Math.sin(t * .9) * .012 * H;
+    // while a dot is open (zoomed in) the bottle holds still: tilt and float drop to 4%
+    calm = damp(calm, focusIdx >= 0 ? 1 : 0, 3, dt);
+    const live = 1 - .96 * calm, tx = tilt.x * live, ty = tilt.y * live;
+    const bob = Math.sin(t * .9) * .012 * H * live;
     const py = pose.y + (pose === POSES.home || pose === POSES.reviews ? scrollShift * .3 : 0);
     const k = 3.2;
     cur.x = damp(cur.x, pose.x * PW, k, dt);
@@ -765,9 +777,9 @@ export function createBottle(canvas, onProgress = () => {}) {
     cur.s = damp(cur.s, pose.h * H / BOTTLE_H, k, dt);
     cur.rx = damp(cur.rx, pose.rx, k, dt);
     cur.rz = damp(cur.rz, pose.rz, k, dt);
-    pivot.position.set(cur.x + tilt.y * .02 * H, cur.y + bob - tilt.x * .015 * H, 0);
+    pivot.position.set(cur.x + ty * .02 * H, cur.y + bob - tx * .015 * H, 0);
     pivot.scale.setScalar(cur.s);
-    pivot.rotation.set(cur.rx + tilt.x * .22 + Math.sin(t * .7) * .02, tilt.y * .3, cur.rz + Math.sin(t * .5) * .015);
+    pivot.rotation.set(cur.rx + tx * .22 + Math.sin(t * .7) * .02 * live, ty * .3, cur.rz + Math.sin(t * .5) * .015 * live);
 
     // turning
     if (!dragging) {
@@ -849,14 +861,17 @@ export function createBottle(canvas, onProgress = () => {}) {
     setTitleRect(r) { titleRect = r && r.w > 0 ? r : null; },
     setTilt(x, y) { tilt.tx = THREE.MathUtils.clamp(x, -1, 1); tilt.ty = THREE.MathUtils.clamp(y, -1, 1); },
     // on the cap dot, dragging spins the lifted cap instead of the bottle
-    dragStart() { if (capFocused()) { capDragging = true; capSpinVel = 0; } else { dragging = true; yawVel = 0; } },
+    // zoomed in on a dot: the bottle can't be dragged (except the cap, on the cap dot)
+    dragStart() { if (capFocused()) { capDragging = true; capSpinVel = 0; } else if (focusIdx < 0) { dragging = true; yawVel = 0; } },
     dragMove(dxPixels, dtSec) {
       const d = dxPixels / innerWidth * Math.PI * 1.6;
       if (capDragging) { capSpin += d * 1.4; capSpinVel = dtSec > 0 ? d * 1.4 / dtSec : 0; return; }
+      if (!dragging) return;
       yaw += d; yawVel = dtSec > 0 ? d / dtSec : 0; lastDrag = clock.elapsedTime;
     },
     dragEnd() {
       if (capDragging) { capDragging = false; capSpinVel = THREE.MathUtils.clamp(capSpinVel, -12, 12); return; }
+      if (!dragging) return;
       dragging = false; yawVel = THREE.MathUtils.clamp(yawVel, -9, 9); lastDrag = clock.elapsedTime;
     },
     hitCap(clientX, clientY) {

@@ -226,7 +226,11 @@ addEventListener('pointermove', e => {
 const STAR = on => `<svg class="star${on ? '' : ' off'}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M12 5.6l1.9 4 4.3.5-3.2 2.9.9 4.3L12 15.1l-3.8 2.2.9-4.3-3.2-2.9 4.3-.5z"/></svg>`;
 const stars = n => `<span class="stars" role="img" aria-label="${n} out of 5 stars">${[1, 2, 3, 4, 5].map(i => STAR(i <= Math.round(n))).join('')}</span>`;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const initials = name => name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+// no photo: initials, or the bottle silhouette for "Unknown"
+const BOTTLE_AVATAR = '<svg viewBox="-50 -27.5 145 145" aria-hidden="true"><path d="M10.5,1q0,-1 1,-1h22q1,0 1,1v9q0,1 -1,1h-4.5v9q0,4 4,4.5h7.5q4.5,0 4.5,4.5v59q0,3 -3,3h-39q-3,0 -3,-3v-59q0,-4.5 4.5,-4.5h7.5q4,-0.5 4,-4.5v-9h-4.5q-1,0 -1,-1z"/></svg>';
+const initials = name => name.split(/\s+/).filter(Boolean).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+const avatar = r => r.photo ? `<img src="${esc(r.photo)}" alt="" loading="lazy">`
+  : /^unknown$/i.test(r.name.trim()) ? BOTTLE_AVATAR : `<span>${esc(initials(r.name))}</span>`;
 
 async function loadReviews() {
   const list = $('#reviewList');
@@ -236,18 +240,20 @@ async function loadReviews() {
   list.innerHTML = data.map(r => `
     <li class="review glass">
       <div class="top">
-        <div class="avatar">${r.photo ? `<img src="${esc(r.photo)}" alt="">` : esc(initials(r.name))}</div>
-        <div class="name">${esc(r.name)}</div>
+        <div class="avatar">${avatar(r)}</div>
+        <div class="who">
+          <div class="name">${esc(r.name)}</div>
+          ${r.ago ? `<div class="ago">${esc(r.ago)}</div>` : ''}
+        </div>
         ${stars(r.stars)}
       </div>
       <p class="text">${esc(r.text)}</p>
-      <div class="ago">${esc(r.ago || '')}</div>
+      ${'pic' in r ? `<div class="pic">${r.pic ? `<img src="${esc(r.pic)}" alt="" loading="lazy">` : ''}</div>` : ''}
     </li>`).join('');
-  if (data.length) {
-    const avg = data.reduce((s, r) => s + r.stars, 0) / data.length;
-    $('#ratingSummary').innerHTML = `<div class="big">${avg.toFixed(1)}</div>
-      <div class="meta">${stars(avg)}<span>${data.length} verified ${data.length === 1 ? 'rating' : 'ratings'}</span></div>`;
-  } else $('#ratingSummary').hidden = true;
+  // the shop always shows a perfect 5/5, whatever the reviews say
+  const PLAIN_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.2l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>';
+  $('#headStars').innerHTML = `<span class="row" role="img" aria-label="5 out of 5 stars">${PLAIN_STAR.repeat(5)}</span>
+    <span class="score">5.0 out of 5${data.length ? ` · ${data.length} verified ${data.length === 1 ? 'rating' : 'ratings'}` : ''}</span>`;
   // cards float in as they scroll into view
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { root: home, threshold: .2 });
   list.querySelectorAll('.review').forEach((el, i) => { el.style.transitionDelay = (i % 3) * 80 + 'ms'; io.observe(el); });
