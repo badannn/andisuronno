@@ -64,8 +64,10 @@ export function createBottle(canvas, onProgress = () => {}) {
     const c = document.createElement('canvas'); c.width = 64; c.height = 1024;
     const x = c.getContext('2d');
     const gr = x.createLinearGradient(0, 0, 0, 1024);
-    gr.addColorStop(0, '#1d0703'); gr.addColorStop(.28, '#4a1503'); gr.addColorStop(.42, '#6a2606');
-    gr.addColorStop(.535, '#94501c'); gr.addColorStop(.62, '#6a2606'); gr.addColorStop(.8, '#3c1103'); gr.addColorStop(1, '#170602');
+    // top and bottom edges are exactly --edge (css/style.css): iPhone Safari paints its bars in that one colour,
+    // so the page runs into them without a visible line
+    gr.addColorStop(0, '#170602'); gr.addColorStop(.04, '#170602'); gr.addColorStop(.28, '#4a1503'); gr.addColorStop(.42, '#6a2606');
+    gr.addColorStop(.535, '#94501c'); gr.addColorStop(.62, '#6a2606'); gr.addColorStop(.8, '#3c1103'); gr.addColorStop(.96, '#170602'); gr.addColorStop(1, '#170602');
     x.fillStyle = gr; x.fillRect(0, 0, 64, 1024);
     backdrop.material.map = new THREE.CanvasTexture(c);
     backdrop.material.map.colorSpace = THREE.SRGBColorSpace;

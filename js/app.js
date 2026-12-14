@@ -107,32 +107,59 @@ $('#backTop').addEventListener('click', () => home.scrollTo({ top: 0, behavior: 
 // Also: tap the cap to open it
 // ---------------------------------------------------------------------
 function dragToSpin(el, { onTap } = {}) {
-  let start = null, last = null, mode = null;
-  el.addEventListener('pointerdown', e => {
-    if (e.target.closest('button, a, .dock')) return;
-    start = last = { x: e.clientX, y: e.clientY, t: performance.now() }; mode = null;
-  });
-  el.addEventListener('pointermove', e => {
-    if (!start) return;
-    const dx = e.clientX - start.x, dy = e.clientY - start.y;
-    if (!mode && Math.hypot(dx, dy) > 8) {
+  let start = null, last = null, mode = null, touchId = null;
+  const begin = (x, y, target) => {
+    if (target.closest('button, a, .dock')) return false;
+    start = last = { x, y, t: performance.now() }; mode = null;
+    return true;
+  };
+  // returns true while the gesture is a sideways spin
+  const move = (x, y, onSpinStart) => {
+    if (!start) return false;
+    const dx = x - start.x, dy = y - start.y;
+    if (!mode && Math.hypot(dx, dy) > 6) {
       mode = Math.abs(dx) > Math.abs(dy) ? 'spin' : 'scroll';
-      if (mode === 'spin') { bottle.dragStart(); el.setPointerCapture?.(e.pointerId); }
+      if (mode === 'spin') { bottle.dragStart(); onSpinStart?.(); }
     }
     if (mode === 'spin') {
       const now = performance.now();
-      bottle.dragMove(e.clientX - last.x, (now - last.t) / 1000);
-      last = { x: e.clientX, y: e.clientY, t: now };
+      bottle.dragMove(x - last.x, (now - last.t) / 1000);
+      last = { x, y, t: now };
+      return true;
     }
-  });
-  const end = e => {
+    return false;
+  };
+  const finish = (tap, point) => {
     if (!start) return;
     if (mode === 'spin') bottle.dragEnd();
-    else if (!mode && e.type === 'pointerup') onTap?.(e);
-    start = null; mode = null;
+    else if (!mode && tap) onTap?.(point);
+    start = null; mode = null; touchId = null;
   };
-  el.addEventListener('pointerup', end);
-  el.addEventListener('pointercancel', end);
+
+  // mouse and pen: pointer events
+  el.addEventListener('pointerdown', e => { if (e.pointerType !== 'touch') begin(e.clientX, e.clientY, e.target); });
+  el.addEventListener('pointermove', e => { if (e.pointerType !== 'touch') move(e.clientX, e.clientY, () => el.setPointerCapture?.(e.pointerId)); });
+  el.addEventListener('pointerup', e => { if (e.pointerType !== 'touch') finish(true, e); });
+  el.addEventListener('pointercancel', e => { if (e.pointerType !== 'touch') finish(false); });
+
+  // fingers: touch events. iPhone Safari hands sideways swipes inside a scrolling page to the scroller
+  // (and cancels the pointer events), so here the spin claims the swipe itself with preventDefault.
+  const ours = list => { for (const t of list) if (t.identifier === touchId) return t; return null; };
+  el.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) { finish(false); return; } // a second finger: leave pinches alone
+    const t = e.touches[0];
+    if (begin(t.clientX, t.clientY, e.target)) touchId = t.identifier;
+  }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    const t = ours(e.changedTouches);
+    if (!t || !start) return;
+    const dx = t.clientX - start.x, dy = t.clientY - start.y;
+    // claim sideways moves from the very first pixels, before Safari decides to scroll
+    if (mode === 'spin' || (!mode && Math.abs(dx) > Math.abs(dy))) e.preventDefault();
+    move(t.clientX, t.clientY);
+  }, { passive: false });
+  el.addEventListener('touchend', e => { const t = ours(e.changedTouches); if (t) finish(true, { clientX: t.clientX, clientY: t.clientY }); }, { passive: true });
+  el.addEventListener('touchcancel', () => finish(false), { passive: true });
 }
 dragToSpin($('#hero'), { onTap: e => { if (bottle.hitCap(e.clientX, e.clientY)) bottle.toggleCap(); } });
 dragToSpin($('#bottleTouch'), { onTap: () => { if (focused >= 0) closeInfo(); } });
@@ -204,13 +231,19 @@ function setTilt(x, y) {
   root.style.setProperty('--tx', x.toFixed(3));
   root.style.setProperty('--ty', y.toFixed(3));
 }
-let askedMotion = false;
+// Safari only shows the permission prompt from a real tap. If the first touch was a scroll or a swipe
+// it refuses (throws), so keep asking on later taps until there is an actual yes or no.
+let askedMotion = false, asking = false;
 function askMotion() {
-  if (askedMotion) return; askedMotion = true;
+  if (askedMotion || asking) return;
   const DOE = window.DeviceOrientationEvent;
   if (DOE && typeof DOE.requestPermission === 'function') {
-    DOE.requestPermission().then(s => { if (s === 'granted') addEventListener('deviceorientation', onOrient); }).catch(() => {});
-  } else if (DOE) addEventListener('deviceorientation', onOrient);
+    asking = true;
+    DOE.requestPermission()
+      .then(s => { askedMotion = true; if (s === 'granted') addEventListener('deviceorientation', onOrient); })
+      .catch(() => {})                       // not a tap: try again next time
+      .finally(() => { asking = false; });
+  } else { askedMotion = true; if (DOE) addEventListener('deviceorientation', onOrient); }
 }
 addEventListener('touchend', askMotion, { once: false, passive: true });
 addEventListener('click', askMotion);
