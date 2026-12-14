@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { HOTSPOTS } from './hotspots.js';
 
-const TEX = 'assets/textures/';
+import { GLTFLoader, makeFluid, lightGlass, foil } from './vendor/andisuronno.js';
 
 // Where the bottle sits on each page.
 //   x, y : centre, as a fraction of the phone screen width / height (0 = middle)
@@ -28,31 +28,6 @@ export function createBottle(canvas, onProgress = () => {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 
-  // ---------- artwork (assets/textures): start downloading right away, with progress ----------
-  const loader = new THREE.TextureLoader();
-  let loaded = 0; const TOTAL = 12;   // 11 files + the glass shapes
-  const tick = v => { loaded++; onProgress(loaded / (TOTAL + 1)); return v; };
-  // decode() unpacks the picture off the main thread, so uploading it later doesn't freeze the page
-  const decoded = im => im.decode ? im.decode().then(() => im, () => im) : im;
-  const tex = (url, srgb = true) => new Promise((ok, no) => loader.load(TEX + url, t => {
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    Promise.resolve(decoded(t.image)).then(() => ok(t));
-  }, undefined, no)).then(tick);
-  const image = url => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = TEX + url; })
-    .then(decoded).then(tick);
-  const pixels = url => image(url).then(im => {
-    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
-    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0);
-    return { w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data };
-  });
-  const downloads = Promise.all([
-    tex('label-front.jpg'), tex('cap-mask.png', false), pixels('cap-height.png'), pixels('cap-crest.png'),
-    image('exepublisher-word.png'), image('exepublisher-icon.png'), tex('label-front-mr.png', false), tex('label-front-height.png', false),
-    tex('label-back.jpg'), tex('label-back-mr.png', false), tex('label-back-height.png', false)
-  ]);
-  // lets the browser paint and react to touches between heavy steps
-  const nextTask = () => new Promise(r => setTimeout(r, 0));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
 
@@ -98,415 +73,14 @@ export function createBottle(canvas, onProgress = () => {}) {
     camera.add(backdrop);
   }
 
-  // ---------- noise for the hammered glass ----------
-  function field(size, seed, octs) {
-    let s = seed; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-    const h = new Float32Array(size * size);
-    for (const [cells, amp, ridge] of octs) {
-      const g = new Float32Array(cells * cells).map(rnd);
-      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-        const fx = x / size * cells, fy = y / size * cells;
-        const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
-        const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
-        const v = (i, j) => g[(j % cells) * cells + (i % cells)];
-        const a = v(x0, y0) + (v(x0 + 1, y0) - v(x0, y0)) * sx;
-        const b = v(x0, y0 + 1) + (v(x0 + 1, y0 + 1) - v(x0, y0 + 1)) * sx;
-        let n = a + (b - a) * sy;
-        if (ridge) n = (1 - Math.abs(2 * n - 1)) ** 2;
-        h[y * size + x] += n * amp;
-      }
-    }
-    let lo = Infinity, hi = -Infinity;
-    for (const v of h) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
-    for (let i = 0; i < h.length; i++) h[i] = (h[i] - lo) / (hi - lo);
-    return h;
-  }
-  function sampler(h, size) {
-    return (u, v) => {
-      const fx = ((u % 1) + 1) % 1 * size, fy = ((v % 1) + 1) % 1 * size;
-      const x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
-      const x1 = (x0 + 1) % size, y1 = (y0 + 1) % size;
-      const a = h[y0 * size + x0] * (1 - tx) + h[y0 * size + x1] * tx;
-      const b = h[y1 * size + x0] * (1 - tx) + h[y1 * size + x1] * tx;
-      return a * (1 - ty) + b * ty;
-    };
-  }
-  function normalTex(h, size, k) {
-    const c = document.createElement('canvas'); c.width = c.height = size;
-    const ctx = c.getContext('2d'); const img = ctx.createImageData(size, size);
-    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-      const L = h[y * size + (x + size - 1) % size], R = h[y * size + (x + 1) % size];
-      const U = h[((y + size - 1) % size) * size + x], D = h[((y + 1) % size) * size + x];
-      const nx = (L - R) * k, ny = (U - D) * k, l = Math.hypot(nx, ny, 1), i = (y * size + x) * 4;
-      img.data[i] = (nx / l * .5 + .5) * 255; img.data[i + 1] = (ny / l * .5 + .5) * 255;
-      img.data[i + 2] = (1 / l * .5 + .5) * 255; img.data[i + 3] = 255;
-    }
-    ctx.putImageData(img, 0, 0);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    return t;
-  }
-  const HS = 256;
-  // built a moment after start-up (see "shapes" below) so the first paint isn't held up
-  let hammer = null;
-  const makeHammer = () => {
-    const base = sampler(field(HS, 11, [[4, 1, 0], [8, .5, 1], [16, .14, 0]]), HS);
-    const wx = sampler(field(HS, 23, [[3, 1, 0], [6, .4, 0]]), HS);
-    const wy = sampler(field(HS, 37, [[3, 1, 0], [6, .4, 0]]), HS);
-    const out = new Float32Array(HS * HS);
-    for (let y = 0; y < HS; y++) for (let x = 0; x < HS; x++) {
-      const u = x / HS, v = y / HS;
-      out[y * HS + x] = base(u + (wx(u, v) - .5) * .22, v + (wy(u, v) - .5) * .35);
-    }
-    return sampler(out, HS);
-  };
-  const fineNormal = normalTex(field(256, 5, [[16, 1, 1], [32, .35, 0]]), 256, 2.2);
-  fineNormal.repeat.set(10, 6);
-
-  // ---------- bottle shape ----------
-  const BW = 2.05, BD = 0.95, BN = 6.5;
-  const BODY_TOP = 5.56, SHH = 0.62, FLARE = 0.86;
-  const R = 0.615;
-  const WALL = 0.075, BASE = 0.34, FILL = 6.22;
-  const LW = 2.74, LH = LW * 2304 / 1728, LY = 3.11;
-  const RECESS = 0.035;
-  const SEG = 256, SQ = 3;
-  const BOTTLE_H = 8.65, BOTTLE_MID = 4.35; // full height with cap, and the point it spins around
-  const { smoothstep } = THREE.MathUtils;
-
-  // the body repeats the same cross-section for ~140 rows: work each one out once
-  const ringCache = new Map();
-  function ring(a, b, n) {
-    const key = a + ',' + b + ',' + n;
-    let r = ringCache.get(key);
-    if (!r) { r = ringRaw(a, b, n); ringCache.set(key, r); }
-    return r;
-  }
-  function ringRaw(a, b, n) {
-    const N = 1000, P = [], cum = [0];
-    for (let i = 0; i <= N; i++) {
-      const t = i / N * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), e = 2 / n;
-      P.push([a * Math.sign(c) * Math.abs(c) ** e, b * Math.sign(s) * Math.abs(s) ** e]);
-      if (i) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
-    }
-    const out = []; let j = 0;
-    for (let k = 0; k <= SEG; k++) {
-      const T = k / SEG * cum[N];
-      while (j < N - 1 && cum[j + 1] < T) j++;
-      const f = (T - cum[j]) / (cum[j + 1] - cum[j] || 1);
-      const x = P[j][0] + (P[j + 1][0] - P[j][0]) * f, z = P[j][1] + (P[j + 1][1] - P[j][1]) * f;
-      const gx = n / a * Math.sign(x) * Math.abs(x / a) ** (n - 1), gz = n / b * Math.sign(z) * Math.abs(z / b) ** (n - 1);
-      const l = Math.hypot(gx, gz) || 1;
-      out.push([x, z, gx / l, gz / l]);
-    }
-    return out;
-  }
-  function rows() {
-    const r = [[0, 1.9, .8, BN - 1], [0.04, 1.99, .89, BN], [0.1, BW, BD, BN]];
-    for (let y = 0.135; y < BODY_TOP; y += 0.04) r.push([y, BW, BD, BN]);
-    const shoulder = p => {
-      const c = Math.cos(p), s = Math.sin(p);
-      return [BODY_TOP + SHH * s ** (2 / SQ), FLARE + (BW - FLARE) * c ** (2 / SQ), FLARE + (BD - FLARE) * c ** (2 / SQ), 2 + (BN - 2) * c ** 1.2];
-    };
-    for (let i = 0; i <= 40; i++) r.push(shoulder(i / 40 * Math.PI / 2));
-    const yTop = BODY_TOP + SHH;
-    for (let i = 1; i <= 10; i++) { const t = i / 10, rr = R + (FLARE - R) * (1 - t) ** 2; r.push([yTop + .3 * t, rr, rr, 2]); }
-    for (let y = yTop + .35; y < 7.6; y += 0.05) r.push([y, R, R, 2]);
-    r.push([7.62, R, R, 2]);
-    const i = r.findIndex(q => q[0] >= FILL), A = r[i - 1], B = r[i], t = (FILL - A[0]) / (B[0] - A[0]);
-    r.splice(i, 0, [FILL, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t, A[3] + (B[3] - A[3]) * t, 'fill']);
-    return r;
-  }
-  function panelSD(x, y) {
-    const hx = LW / 2 + .07, hy = LH / 2 + .07, rr = .14;
-    const qx = Math.abs(x) - hx + rr, qy = Math.abs(y - LY) - hy + rr;
-    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rr;
-  }
-  function dispAt(u, x, y, z, outer) {
-    let m = 0.25 + 0.75 * smoothstep(y, 0.08, 0.45);
-    m *= 1 - 0.75 * smoothstep(y, BODY_TOP - .1, BODY_TOP + .45);
-    if (y > BODY_TOP + SHH) m *= y > BODY_TOP + SHH + .25 ? 0 : 0.4;
-    let rec = 0;
-    const d = panelSD(x, y);
-    m *= smoothstep(d, .03, .22);
-    if (outer) rec = -RECESS * (1 - smoothstep(d, -.07, .012));
-    return (hammer(u * 5, y / 8.6 * 3.6) - .42) * 0.11 * m + rec;
-  }
-  const faceZ = x => BD * (1 - Math.min(1, Math.abs(x) / BW) ** BN) ** (1 / BN);
-
-  function loft(rs, closeBottom, closeTop, inset = 0) {
-    const pos = [], uv = [], idx = [], W = SEG + 1;
-    for (const [y, a, b, n] of rs) {
-      for (const [i, [x, z, nx, nz]] of ring(a - inset, b - inset, n).entries()) {
-        const u = i / SEG, d = dispAt(u, x, y, z, !inset);
-        pos.push(x + nx * d, y, z + nz * d); uv.push(u, y / 8.6);
-      }
-    }
-    for (let r = 0; r < rs.length - 1; r++) for (let i = 0; i < SEG; i++) {
-      const p = r * W + i; idx.push(p, p + W, p + 1, p + 1, p + W, p + W + 1);
-    }
-    const fan = (r, up) => {
-      const c = pos.length / 3; pos.push(0, rs[r][0], 0); uv.push(.5, .5);
-      for (let i = 0; i < SEG; i++) { const p = r * W + i; up ? idx.push(c, p + 1, p) : idx.push(c, p, p + 1); }
-    };
-    if (closeBottom) fan(0, false);
-    if (closeTop) fan(rs.length - 1, true);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.setIndex(idx); g.computeVertexNormals();
-    const nrm = g.attributes.normal;
-    for (let r = 0; r < rs.length; r++) {
-      const A = r * W, B = A + SEG;
-      const v = new THREE.Vector3(nrm.getX(A) + nrm.getX(B), nrm.getY(A) + nrm.getY(B), nrm.getZ(A) + nrm.getZ(B)).normalize();
-      nrm.setXYZ(A, v.x, v.y, v.z); nrm.setXYZ(B, v.x, v.y, v.z);
-    }
-    return g;
-  }
-
-  // pivot (position, size, lean, phone tilt) > spinner (turning) > bottle (model)
-  const pivot = new THREE.Group(); pivot.rotation.order = 'ZXY';
-  const spinner = new THREE.Group();
-  const bottle = new THREE.Group(); bottle.position.y = -BOTTLE_MID;
-  pivot.add(spinner); spinner.add(bottle); scene.add(pivot);
-
-  const all = rows();
-
-  // ---------- liquid ----------
-  const caustic = (() => {
-    const S = 256, f = field(S, 71, [[5, 1, 0], [10, .6, 1], [20, .25, 1]]), d = new Uint8Array(S * S * 4);
-    for (let i = 0; i < S * S; i++) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = f[i] * 255; d[i * 4 + 3] = 255; }
-    const t = new THREE.DataTexture(d, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
-  })();
-  const PROF_N = 512, PROF_H = 7.6, LIQ_TOP = 7.3;
-  const profAt = y => {
-    let i = all.findIndex(r => r[0] >= y);
-    if (i < 0) i = all.length - 1; if (i < 1) i = 1;
-    const A = all[i - 1], B = all[i], t = Math.min(1, Math.max(0, (y - A[0]) / ((B[0] - A[0]) || 1)));
-    return [A[1] + (B[1] - A[1]) * t - WALL, A[2] + (B[2] - A[2]) * t - WALL, A[3] + (B[3] - A[3]) * t];
-  };
-  const profTex = (() => {
-    const d = new Float32Array(PROF_N * 4);
-    for (let k = 0; k < PROF_N; k++) d.set([...profAt((k + .5) / PROF_N * PROF_H), 1], k * 4);
-    const t = new THREE.DataTexture(d, 1, PROF_N, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; return t;
-  })();
-  const liquidUniforms = {
-    uBg: { value: backdrop.material.map }, uNoise: { value: caustic }, uProfile: { value: profTex }, uFix: { value: 1 },
-    uTint: { value: new THREE.Vector3(.85, .36, .11) },
-    uLabel: { value: new THREE.Vector4(LW / 2, LH / 2, LY, 0) },
-    uPlane: { value: new THREE.Vector4(0, 1, 0, FILL) },
-    uFlow: { value: new THREE.Vector3() }, uWave: { value: 0 }, uTime: { value: 0 }
-  };
-  const liquidMat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, uniforms: liquidUniforms,
-    vertexShader: `varying vec3 vN; varying vec3 vL; varying vec3 vV; varying vec4 vC; varying vec3 vCam;
-      void main() {
-        vL = position; vN = normalize(normalMatrix * normal);
-        vCam = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
-        vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = mv.xyz;
-        gl_Position = vC = projectionMatrix * mv;
-      }`,
-    fragmentShader: `uniform sampler2D uBg; uniform sampler2D uNoise; uniform sampler2D uProfile;
-      uniform float uFix; uniform vec3 uTint; uniform vec4 uLabel; uniform vec4 uPlane;
-      uniform vec3 uFlow; uniform float uWave; uniform float uTime;
-      varying vec3 vN; varying vec3 vL; varying vec3 vV; varying vec4 vC; varying vec3 vCam;
-      bool inLiquid(vec3 X) {
-        if (X.y < ${BASE.toFixed(3)} || X.y > ${LIQ_TOP.toFixed(3)}) return false;
-        vec3 pr = texture2D(uProfile, vec2(0.5, X.y / ${PROF_H.toFixed(3)})).rgb;
-        return pow(abs(X.x) / pr.r, pr.b) + pow(abs(X.z) / pr.g, pr.b) <= 1.0;
-      }
-      void main() {
-        vec3 C = vCam, P = vL;
-        float hC = dot(uPlane.xyz, C) - uPlane.w, hP = dot(uPlane.xyz, P) - uPlane.w;
-        vec3 X = C + (P - C) * (hC / (hC - hP));
-        bool viaSurface = hC * hP < 0.0 && inLiquid(X);
-        bool air = hP > 0.0 && !viaSurface;
-        vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
-        vec3 v = normalize(-vV);
-        vec2 s = vC.xy / vC.w * 0.5 + 0.5;
-        float face = clamp(dot(n, v), 0.0, 1.0);
-        vec2 uv = vec2(0.5 + (s.x - 0.5) * uFix, s.y) + n.xy * 0.22;
-        vec3 bg = texture2D(uBg, clamp(uv, 0.002, 0.998)).rgb;
-        vec3 w = vL + n * 0.55 + uFlow;
-        float p = texture2D(uNoise, vec2((w.x + w.z) * 0.21, w.y * 0.15)).r;
-        float q = texture2D(uNoise, vec2((w.x - w.z) * 0.37 + 0.3, w.y * 0.29 + 0.6 - uFlow.y * 0.5)).r;
-        float pat = smoothstep(0.25, 0.85, p * 0.7 + q * 0.5);
-        vec3 col = bg * uTint * (0.18 + 2.4 * pat * pat) * (0.3 + 0.9 * face);
-        col += vec3(0.15, 0.038, 0.005) * (0.4 + 1.0 * pat) * (0.55 + 0.45 * face);
-        if (!gl_FrontFacing && abs(vL.z) > 0.5 && abs(vL.x) < uLabel.x && abs(vL.y - uLabel.z) < uLabel.y && hP < 0.0)
-          col = vec3(0.95, 0.72, 0.42) * (0.06 + 0.8 * max(bg.r, 0.05)) * (0.45 + 0.55 * face);
-        col += vec3(1.0, 0.72, 0.38) * smoothstep(0.08, 0.0, abs(hP)) * (hP < 0.0 ? 0.9 : 0.0);
-        if (air) col = bg * 1.05 + vec3(0.09, 0.08, 0.07) * pat * (0.4 + face);
-        if (viaSurface) {
-          float up = hC > 0.0 ? 1.0 : -1.0;
-          vec3 nS = normalize(uPlane.xyz + vec3(sin(X.x * 6.0 + uTime * 5.0), 0.0, cos(X.z * 7.0 - uTime * 4.3)) * uWave) * up;
-          vec3 Vd = normalize(C - X);
-          float fr = pow(1.0 - abs(dot(nS, Vd)), 4.0);
-          float sp = pow(max(dot(reflect(-Vd, nS), normalize(vec3(-0.35, 1.0, 0.45) * up)), 0.0), 90.0);
-          col = col * (up > 0.0 ? 0.8 : 1.25) + vec3(1.0, 0.78, 0.5) * (sp * 1.6 + fr * 0.25);
-        }
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`
-  });
-  const liqRows = [[BASE, BW, BD, BN], ...all.filter(r => r[0] > BASE + .02 && r[0] <= LIQ_TOP)];
-  const liquid = new THREE.Mesh(new THREE.BufferGeometry(), liquidMat);   // shape filled in by "shapes" below
-  bottle.add(liquid);
-
-  // bubbles that rise after a hard shake
-  const NB = 90, bubPos = new Float32Array(NB * 3).fill(-1000);
-  const bubs = Array.from({ length: NB }, () => ({ on: false, x: 0, y: 0, z: 0, sp: 0, ph: 0 }));
-  const bubbles = (() => {
-    const c = document.createElement('canvas'); c.width = c.height = 64;
-    const x = c.getContext('2d');
-    const g = x.createRadialGradient(32, 32, 10, 32, 32, 31);
-    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.7, 'rgba(255,255,255,.5)'); g.addColorStop(.85, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = g; x.fillRect(0, 0, 64, 64);
-    x.fillStyle = '#fff'; x.beginPath(); x.arc(24, 22, 6, 0, 7); x.fill();
-    const bt = new THREE.CanvasTexture(c); bt.generateMipmaps = false; bt.minFilter = THREE.LinearFilter;
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(bubPos, 3));
-    const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: bt, size: .085, alphaTest: .3, color: 0xb98a5a }));
-    pts.frustumCulled = false;
-    return pts;
-  })();
-  bottle.add(bubbles);
-
-  // ---------- glass ----------
-  const glass = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshPhysicalMaterial({
-    color: 0xffffff, roughness: 0, metalness: 0, transmission: 1, thickness: 1.45, ior: 1.6,
-    attenuationColor: new THREE.Color(0xfff1dc), attenuationDistance: 5,
-    specularIntensity: 1, specularColor: new THREE.Color(0xffffff),
-    clearcoat: 1, clearcoatRoughness: 0, envMapIntensity: 1.5,
-    normalMap: fineNormal, normalScale: new THREE.Vector2(.35, .35)
-  }));
-  bottle.add(glass);
-
-  // ---------- cap ----------
-  const CW = 2.36, CH = 0.98, CY = 7.65 + CH / 2, CB = .075;
-  const CAP_BOTTOM = 7.65, TH0 = 7.69, PITCH = .088, TURNS = 3, SOCKET = R + .075, SOCKET_TOP = 8.07;
-  class Helix extends THREE.Curve {
-    constructor(r, y0, turns) { super(); this.r = r; this.y0 = y0; this.turns = turns; }
-    getPoint(t, out = new THREE.Vector3()) { const a = t * Math.PI * 2 * this.turns; return out.set(Math.cos(a) * this.r, this.y0 + t * this.turns * PITCH, -Math.sin(a) * this.r); }
-  }
-  const grain = (() => {
-    const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
-    const x = c.getContext('2d'), img = x.createImageData(S, S);
-    for (let i = 0; i < S * S; i++) { const v = 110 + Math.random() * 90; img.data.set([v, v, v, 255], i * 4); }
-    x.putImageData(img, 0, 0);
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3);
-    return t;
-  })();
-  const CAP = { color: 0x0b0b0b, roughness: .86, metalness: .05, envMapIntensity: .4, bumpMap: grain, bumpScale: .6 };
-  const capCore = new THREE.MeshStandardMaterial(CAP);
-  const capMask = { value: null }, capHalf = { value: new THREE.Vector2(-1, -1) };
-  capCore.onBeforeCompile = sh => {
-    sh.uniforms.uMask = capMask; sh.uniforms.uHalf = capHalf; sh.uniforms.uFace = { value: CW / 2 };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLocal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position;');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>',
-      '#include <common>\nvarying vec3 vLocal;\nuniform sampler2D uMask;\nuniform vec2 uHalf;\nuniform float uFace;')
-      .replace('void main() {', `void main() {
-        if (vLocal.y < ${(-CH / 2 + .004).toFixed(4)} && length(vLocal.xz) < ${SOCKET.toFixed(4)}) discard;
-        if (uHalf.x > 0.0) {
-          vec3 ap = abs(vLocal);
-          if (max(ap.x, ap.z) > uFace - 0.003) {
-            float s = ap.x > ap.z ? -vLocal.z * sign(vLocal.x) : vLocal.x * sign(vLocal.z);
-            vec2 q = vec2(s / (2.0 * uHalf.x) + 0.5, vLocal.y / (2.0 * uHalf.y) + 0.5);
-            if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0 && texture2D(uMask, q).r > 0.5) discard;
-          }
-        }`);
-  };
-  const capGroup = new THREE.Group();
-  bottle.add(capGroup);
-  {
-    const hs = CW / 2 - CB, cr = .03, sh = new THREE.Shape();
-    sh.moveTo(-hs + cr, -hs); sh.lineTo(hs - cr, -hs); sh.absarc(hs - cr, -hs + cr, cr, -Math.PI / 2, 0);
-    sh.lineTo(hs, hs - cr); sh.absarc(hs - cr, hs - cr, cr, 0, Math.PI / 2);
-    sh.lineTo(-hs + cr, hs); sh.absarc(-hs + cr, hs - cr, cr, Math.PI / 2, Math.PI);
-    sh.lineTo(-hs, -hs + cr); sh.absarc(-hs + cr, -hs + cr, cr, Math.PI, Math.PI * 1.5);
-    const g = new THREE.ExtrudeGeometry(sh, { depth: CH - 2 * CB, bevelEnabled: true, bevelThickness: CB, bevelSize: CB, bevelSegments: 1, curveSegments: 3 });
-    g.rotateX(-Math.PI / 2); g.translate(0, -(CH - 2 * CB) / 2, 0);
-    const cap = new THREE.Mesh(g, capCore);
-    cap.position.y = CY;
-    capGroup.add(cap);
-    const inside = new THREE.MeshStandardMaterial({ color: 0x080808, roughness: .45, metalness: .1, side: THREE.DoubleSide });
-    const sock = new THREE.Mesh(new THREE.CylinderGeometry(SOCKET, SOCKET, SOCKET_TOP - CAP_BOTTOM, 64, 1, true), inside);
-    sock.position.y = (SOCKET_TOP + CAP_BOTTOM) / 2; capGroup.add(sock);
-    const roof = new THREE.Mesh(new THREE.CircleGeometry(SOCKET, 64), inside);
-    roof.rotation.x = Math.PI / 2; roof.position.y = SOCKET_TOP; capGroup.add(roof);
-    capGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new Helix(R + .062, TH0 + PITCH / 2, TURNS - .3), 240, .019, 8, false), inside));
-    const seal = new THREE.Mesh(new THREE.TorusGeometry(R, .03, 10, 64), new THREE.MeshStandardMaterial({ color: 0x0c0c0c, roughness: .35 }));
-    seal.rotation.x = Math.PI / 2; seal.position.y = SOCKET_TOP - .03; capGroup.add(seal);
-  }
-  // the bottle's mouth
-  {
-    const top = TH0 + TURNS * PITCH;
-    const prof = [[R + .006, 6.98], [R + .006, 7.555], [R + .06, 7.56], [R + .075, 7.59], [R + .07, 7.625], [R + .03, 7.637], [R + .012, 7.646],
-      [R + .012, top + .01], [R + .04, top + .02], [R + .046, top + .045], [R + .028, top + .07], [R - .02, top + .078],
-      [R - .085, top + .072], [R - .1, top + .04], [R - .1, 6.95]].map(([r, y]) => new THREE.Vector2(r, y));
-    bottle.add(new THREE.Mesh(new THREE.LatheGeometry(prof, 96), glass.material));
-    bottle.add(new THREE.Mesh(new THREE.TubeGeometry(new Helix(R + .02, TH0, TURNS), 360, .03, 12, false), glass.material));
-    const bore = new THREE.Mesh(new THREE.CylinderGeometry(R - .105, R - .105, top - 6.9, 48, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0x120804, transparent: true, opacity: .7, side: THREE.BackSide, depthWrite: false }));
-    bore.position.y = (top + 6.9) / 2; bore.renderOrder = 1; bottle.add(bore);
-  }
-
-  // ---------- glass + liquid shapes: built in small steps so the page stays responsive ----------
-  const shapes = (async () => {
-    await nextTask(); hammer = makeHammer();
-    await nextTask(); liquid.geometry.dispose(); liquid.geometry = loft(liqRows, true, false, WALL);
-    await nextTask(); glass.geometry.dispose(); glass.geometry = loft(all, true, false);
-    tick();
-  })();
-
-  function tinted(img, w, h, fill) {
-    const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h);
-    const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
-    x.globalCompositeOperation = 'source-in'; x.fillStyle = typeof fill === 'function' ? fill(x, c.height) : fill; x.fillRect(0, 0, c.width, c.height);
-    return c;
-  }
-  const goldGrad = (x, h) => {
-    const g = x.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#8d6a2a'); g.addColorStop(.2, '#e3c07a'); g.addColorStop(.5, '#f3d999'); g.addColorStop(.8, '#c39a4c'); g.addColorStop(1, '#7c5a20');
-    return g;
-  };
-  const BLUE = '#1d5fae';
-  const GOLD_MR = 'rgb(0,125,130)', BLUE_MR = 'rgb(0,130,15)', LOGO_MR = 'rgb(0,100,175)';
-  function layers(w, h, draw) {
-    const out = ['color', 'mr', 'h'].map(kind => {
-      const c = document.createElement('canvas'); c.width = w; c.height = h;
-      draw(c.getContext('2d'), kind); return c;
-    });
-    const [col, mr, hgt] = out.map(c => { const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return t; });
-    col.colorSpace = THREE.SRGBColorSpace;
-    return { map: col, roughnessMap: mr, metalnessMap: mr, bumpMap: hgt };
-  }
-  function neckBand(word) {
-    const H = 300, W = 2048, x0 = W / 2, th = 64, tw = th * word.width / word.height;
-    return layers(W, H, (x, kind) => {
-      const pick = (c, mr, h) => kind === 'color' ? c : kind === 'mr' ? mr : h;
-      x.fillStyle = pick(goldGrad(x, H), GOLD_MR, '#404040'); x.fillRect(0, 0, W, H);
-      x.fillStyle = pick(BLUE, BLUE_MR, '#5a5a5a');
-      x.fillRect(0, 40, W, 9); x.fillRect(0, H - 49, W, 9);
-      const ink = tinted(word, tw, th, pick(BLUE, BLUE_MR, '#6a6a6a'));
-      for (const cx of [x0 - 512, x0 + 512]) x.drawImage(ink, cx - tw / 2, H / 2 - th / 2);
-    });
-  }
-  function medallion(icon) {
-    const S = 512, m = S / 2, iw = 226, ih = iw * icon.height / icon.width;
-    return layers(S, S, (x, kind) => {
-      const pick = (c, mr, h) => kind === 'color' ? c : kind === 'mr' ? mr : h;
-      const disc = (r, f) => { x.beginPath(); x.arc(m, m, r, 0, Math.PI * 2); x.fillStyle = f; x.fill(); };
-      disc(250, pick('#6e5020', GOLD_MR, '#303030')); disc(244, pick(goldGrad(x, S), GOLD_MR, '#5c5c5c'));
-      disc(214, pick(BLUE, BLUE_MR, '#3a3a3a')); disc(205, pick(goldGrad(x, S), GOLD_MR, '#505050'));
-      disc(188, pick(BLUE, BLUE_MR, '#383838'));
-      x.lineWidth = 6; x.strokeStyle = pick(goldGrad(x, S), GOLD_MR, '#5a5a5a'); x.beginPath(); x.arc(m, m, 164, 0, Math.PI * 2); x.stroke();
-      x.drawImage(tinted(icon, iw, ih, pick(goldGrad, LOGO_MR, '#ffffff')), m - iw / 2, m - ih / 2);
-      if (kind === 'h') { x.filter = 'blur(1.5px)'; x.drawImage(x.canvas, 0, 0); x.filter = 'none'; }
-    });
-  }
-
+  const BOTTLE_MID=4.35, BOTTLE_H=8.65, TURNS=3, PITCH=.088;
+  const LW=2.74,LH=LW*4/3,LY=3.11,RECESS=.035;
+  const faceZ=x=>.95*Math.pow(1-Math.pow(Math.min(1,Math.abs(x)/2.05),6.5),1/6.5);
+  const pivot=new THREE.Group(),spinner=new THREE.Group(),bottle=new THREE.Group(),capGroup=new THREE.Group();
+  pivot.rotation.order='ZXY';
+  scene.add(pivot); pivot.add(spinner); spinner.add(bottle);
+  bottle.position.y=-BOTTLE_MID; bottle.add(capGroup);
+  let fluid;
   // ---------- white highlight for the dots ----------
   // When a dot is open, the ink inside its boxes (text, drawings) glows white and the rest of the label dims a bit.
   const IMG_W = 1536, IMG_H = 2048;
@@ -542,104 +116,36 @@ export function createBottle(canvas, onProgress = () => {}) {
     mat.needsUpdate = true;
   }
 
-  const ready = Promise.all([downloads, shapes]).then(async ([[labelTex, maskTex, wordH, crest, exeWord, exeIcon, labelMR, labelH, backTex, backMR, backH]]) => {
-    await nextTask();
-    const rc = document.createElement('canvas'); rc.width = 274; rc.height = 365;
-    const rx = rc.getContext('2d'); rx.fillStyle = '#000'; rx.fillRect(0, 0, 274, 365);
-    rx.fillStyle = '#fff'; rx.beginPath(); rx.roundRect ? rx.roundRect(1, 1, 272, 363, 6) : rx.rect(1, 1, 272, 363); rx.fill();
-    const lg = new THREE.PlaneGeometry(LW, LH, 96, 2), lp = lg.attributes.position;
-    for (let i = 0; i < lp.count; i++) lp.setZ(i, faceZ(lp.getX(i)) - RECESS + .003);
-    lg.computeVertexNormals();
-    const label = new THREE.Mesh(lg, new THREE.MeshPhysicalMaterial({
-      map: labelTex, color: 0xfff6e6,
-      roughness: 1, metalness: 1, roughnessMap: labelMR, metalnessMap: labelMR,
-      bumpMap: labelH, bumpScale: 2.2,
-      alphaMap: new THREE.CanvasTexture(rc), alphaTest: .5,
-      clearcoat: .35, clearcoatRoughness: .18, specularIntensity: 1, envMapIntensity: 1.55
-    }));
-    label.position.y = LY;
-    bottle.add(label);
-    const backLabel = new THREE.Mesh(lg, label.material.clone());
-    Object.assign(backLabel.material, { map: backTex, roughnessMap: backMR, metalnessMap: backMR, bumpMap: backH });
-    backLabel.position.y = LY; backLabel.rotation.y = Math.PI;
-    bottle.add(backLabel);
-    patchHighlight(label.material, HL.front);
-    patchHighlight(backLabel.material, HL.back);
 
-    await nextTask();
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(R + .008, R + .008, .57, 160, 1, true),
-      new THREE.MeshPhysicalMaterial({ ...neckBand(exeWord), metalness: 1, roughness: 1, bumpScale: 1.5, clearcoat: .12, clearcoatRoughness: .35, envMapIntensity: 1 }));
-    band.position.y = 6.895; band.rotation.y = Math.PI;
-    bottle.add(band);
-    const md = .66, th = md / (R + .014);
-    const medal = new THREE.Mesh(new THREE.CylinderGeometry(R + .014, R + .014, md, 48, 1, true, -th / 2, th),
-      new THREE.MeshPhysicalMaterial({ ...medallion(exeIcon), alphaTest: .5, metalness: 1, roughness: 1, bumpScale: 4, clearcoat: .15, clearcoatRoughness: .3, envMapIntensity: 1 }));
-    medal.position.y = 6.895;
-    bottle.add(medal);
-    patchHighlight(band.material, HL.band);
-    medalMat = medal.material; medalMat.emissive.set(0xffffff); medalMat.emissiveIntensity = 0;
-
-    // engraved wordmark on all four cap faces
-    await nextTask();
-    const fw = CW * .86, fh = fw * wordH.h / wordH.w;
-    capMask.value = maskTex; capHalf.value.set(fw / 2, fh / 2);
-    const g = new THREE.PlaneGeometry(fw, fh, 360, Math.round(360 * fh / fw));
-    const p = g.attributes.position, uv = g.attributes.uv;
-    for (let i = 0; i < p.count; i++) {
-      const px = Math.min(wordH.w - 1, Math.round(uv.getX(i) * (wordH.w - 1)));
-      const py = Math.min(wordH.h - 1, Math.round((1 - uv.getY(i)) * (wordH.h - 1)));
-      // -.004 base: the gold never sits flush with the black face (flush surfaces flicker = the gold "glitter" glitch)
-      p.setZ(i, -.004 - .026 * smoothstep(wordH.d[(py * wordH.w + px) * 4] / 255, .2, .75));
+  const ready = new GLTFLoader().loadAsync(new URL('../assets/Andisuronno.glb',import.meta.url).href, event => {
+    onProgress(event.total ? Math.min(.82,.82*event.loaded/event.total) : .42);
+  }).then(async ({scene:asset})=>{
+    const mesh=name=>asset.getObjectByName(name);
+    const cap=mesh('Cap'), band=mesh('Neck_Seal'), glass=mesh('Glass');
+    lightGlass(glass.material);
+    for(const obj of [glass,mesh('Liquid'),mesh('Label_Front'),mesh('Label_Back'),band,cap]){
+      obj.position.y+=4.32;
+      (obj===cap ? capGroup : bottle).add(obj);
+      const mat=obj.material;
+      if(mat.map)mat.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
     }
-    g.computeVertexNormals();
-    const goldFill = new THREE.MeshStandardMaterial({ color: 0xd9a64a, metalness: 1, roughness: .32, envMapIntensity: 1.3, emissive: 0xffffff, emissiveIntensity: 0 });
-    // and the gold only exists inside the letters (a hair wider than the holes in the black face, so no seams)
-    goldFill.onBeforeCompile = sh => {
-      sh.uniforms.uMask = capMask;
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGUv;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGUv = uv;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGUv;\nuniform sampler2D uMask;')
-        .replace('void main() {', 'void main() {\n  if (texture2D(uMask, vGUv).r < 0.4) discard;');
-    };
-    goldMat = goldFill;
-    [0, Math.PI / 2, Math.PI, -Math.PI / 2].forEach(r => {
-      const f = new THREE.Mesh(g, goldFill);
-      f.position.set(Math.sin(r) * (CW / 2 - .0008), CY, Math.cos(r) * (CW / 2 - .0008));
-      f.rotation.y = r;
-      capGroup.add(f);
-    });
-    // crest pressed into the top of the cap
-    await nextTask();
-    const S = 512, cc = document.createElement('canvas'); cc.width = cc.height = S;
-    const cx = cc.getContext('2d'), out = cx.createImageData(S, S);
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const sx = Math.floor(x / S * crest.w), sy = Math.floor(y / S * crest.h);
-      const v = crest.d[(sy * crest.w + sx) * 4] * .8 + 40 + Math.random() * 55;
-      out.data.set([v, v, v, 255], (y * S + x) * 4);
+    // glTF textures have their origin in the upper left.
+    for(const side of ['front','back']){
+      const mat=bottle.getObjectByName(side==='front'?'Label_Front':'Label_Back').material;
+      foil(mat);patchHighlight(mat,HL[side]);
     }
-    cx.putImageData(out, 0, 0);
-    const topM = new THREE.Mesh(new THREE.PlaneGeometry(CW - 2 * CB, CW - 2 * CB),
-      new THREE.MeshStandardMaterial({ ...CAP, bumpMap: new THREE.CanvasTexture(cc), bumpScale: 4 }));
-    topM.rotation.x = -Math.PI / 2; topM.position.y = CY + CH / 2 + .0015;
-    capGroup.add(topM);
-
-    // send the pictures to the graphics chip one per step (all at once froze the page for a moment)
-    const sent = new Set();
-    scene.traverse(m => {
-      for (const mat of [m.material].flat()) if (mat) {
-        for (const v of Object.values(mat)) if (v?.isTexture) sent.add(v);
-        for (const u of Object.values(mat.uniforms || {})) if (u.value?.isTexture) sent.add(u.value);
-      }
-    });
-    for (const t of sent) { await nextTask(); renderer.initTexture(t); }
-
-    // compile every shader now, so the first frames don't stutter
-    // (compileAsync lets the browser compile in the background where it can)
-    await nextTask();
-    try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
+    goldMat=cap.material=cap.material.clone();
+    medalMat=band.material;
+    for(const mat of [goldMat,medalMat]){
+      mat.emissiveMap=mat.map;mat.emissive.set(0xffffff);mat.emissiveIntensity=0;
+    }
+    fluid=makeFluid(bottle);
+    fluid.step(1/60);
+    onProgress(.91);
+    if(renderer.compileAsync)await renderer.compileAsync(scene,camera);
+    else renderer.compile(scene,camera);
     onProgress(1);
   });
-
   // ---------- "PRICELESS": drawn inside the 3D scene so it sits BEHIND the bottle ----------
   // app.js tells us where the (invisible) HTML heading is; we put the 3D word exactly there.
   const TITLE_Z = -6;
@@ -685,7 +191,7 @@ export function createBottle(canvas, onProgress = () => {}) {
     H = 2 * CAM_Z * Math.tan(FOV * Math.PI / 360); W = H * camera.aspect; PW = Math.min(W, H * .56);
     const bh = 2 * 90 * Math.tan(FOV * Math.PI / 360);
     backdrop.scale.set(bh * Math.max(camera.aspect, .3), bh, 1);
-    liquidUniforms.uFix.value = 1;
+
   }
   addEventListener('resize', resize); resize();
 
@@ -720,49 +226,6 @@ export function createBottle(canvas, onProgress = () => {}) {
     capGroup.position.set(q * .5, u * LIFT + q * 1.5, 0);
   }
   const capFocused = () => focusIdx >= 0 && HOTSPOTS[focusIdx].id === 'cap';
-
-  // ---------- sloshing ----------
-  const slosh = { tx: 0, tz: 0, vx: 0, vz: 0, wAz: 0, wPol: 0, aAz: 0, aPol: 0, az: null, pol: 0, e: 0 };
-  const flow = liquidUniforms.uFlow.value, plane = liquidUniforms.uPlane.value;
-  const upL = new THREE.Vector3(), qInv = new THREE.Quaternion(), nS = new THREE.Vector3();
-  function updateSlosh(dt, t) {
-    const az = -yaw - pivot.rotation.y, pol = pivot.rotation.x;
-    if (slosh.az === null) { slosh.az = az; slosh.pol = pol; }
-    const wAz = (az - slosh.az) / dt, wPol = (pol - slosh.pol) / dt;
-    slosh.aAz += ((wAz - slosh.wAz) / dt - slosh.aAz) * .25;
-    slosh.aPol += ((wPol - slosh.wPol) / dt - slosh.aPol) * .25;
-    slosh.az = az; slosh.pol = pol; slosh.wAz = wAz; slosh.wPol = wPol;
-    const mag = Math.hypot(slosh.aAz, slosh.aPol), A0 = 9;
-    const k = mag > A0 ? Math.min(1, (mag - A0) / mag) : 0;
-    const fx = -Math.sin(az), fz = -Math.cos(az), rx = Math.cos(az), rz = -Math.sin(az);
-    const dA = THREE.MathUtils.clamp(-slosh.aAz * k * .3, -14, 14), dP = THREE.MathUtils.clamp(slosh.aPol * k * .3, -14, 14);
-    const dx = rx * dA + fx * dP, dz = rz * dA + fz * dP;
-    slosh.vx += (dx - 26 * slosh.tx - 2 * slosh.vx) * dt; slosh.vz += (dz - 26 * slosh.tz - 2 * slosh.vz) * dt;
-    slosh.tx = THREE.MathUtils.clamp(slosh.tx + slosh.vx * dt, -.7, .7);
-    slosh.tz = THREE.MathUtils.clamp(slosh.tz + slosh.vz * dt, -.7, .7);
-    slosh.e = Math.min(1.5, slosh.e * Math.exp(-dt * 1.1) + k * mag * dt * .012);
-    // gravity always points down the screen, so a leaning bottle has a level surface
-    bottle.getWorldQuaternion(qInv).invert();
-    upL.set(0, 1, 0).applyQuaternion(qInv);
-    nS.set(upL.x - Math.tan(slosh.tx) * upL.y, upL.y, upL.z - Math.tan(slosh.tz) * upL.y).normalize();
-    plane.set(nS.x, nS.y, nS.z, nS.y * FILL);
-    flow.x += slosh.vx * dt * 2.2; flow.z += slosh.vz * dt * 2.2; flow.y += slosh.e * dt * .6;
-    liquidUniforms.uWave.value = Math.min(.4, slosh.e * .5 + Math.hypot(slosh.vx, slosh.vz) * .15);
-    liquidUniforms.uTime.value = t;
-    let spawn = slosh.e > .15 ? slosh.e * 30 * dt : 0;
-    for (const b of bubs) {
-      if (!b.on) {
-        if (spawn-- > Math.random()) Object.assign(b, { on: true, x: (Math.random() * 2 - 1) * 1.75, z: (Math.random() * 2 - 1) * .62, y: .6 + Math.random() * 4.2, sp: .45 + Math.random() * .7, ph: Math.random() * 6 });
-        continue;
-      }
-      b.y += b.sp * dt; b.x += (Math.sin(t * 3 + b.ph) * .08 + slosh.vx * .4) * dt; b.z += (slosh.vz * .4) * dt;
-      const [a, bb, n] = profAt(b.y);
-      const surf = (plane.w - nS.x * b.x - nS.z * b.z) / nS.y;
-      if (b.y > surf - .04 || Math.abs(b.x / (a - .05)) ** n + Math.abs(b.z / (bb - .05)) ** n > 1) b.on = false;
-    }
-    bubs.forEach((b, i) => bubPos.set(b.on ? [b.x, b.y, b.z] : [0, -1000, 0], i * 3));
-    bubbles.geometry.attributes.position.needsUpdate = true;
-  }
 
   // ---------- hotspots: 3D points projected to screen pixels ----------
   const hsLocal = HOTSPOTS.map(h => ({ p: new THREE.Vector3(...h.p), n: new THREE.Vector3(...h.n) }));
@@ -853,7 +316,7 @@ export function createBottle(canvas, onProgress = () => {}) {
       if (capStyle === 'show' && capT === 0 && !capGoal) { capStyle = 'home'; capSpin = 0; placeCap(); }
     }
     scene.updateMatrixWorld();
-    updateSlosh(dt, t);
+    if (fluid) fluid.step(dt);
 
     // camera: normally fixed; when a dot is open it faces that spot straight on,
     // turns with the bottle so the label reads upright, and fits it into the space above the card
@@ -886,7 +349,7 @@ export function createBottle(canvas, onProgress = () => {}) {
     const HOLD = 3; // seconds (from the tap) the white stays before fading out
     const part = focusIdx >= 0 && t - focusStart < HOLD ? HOTSPOTS[focusIdx].hi?.part : null;
     for (const key in HL) HL[key].amt.value = damp(HL[key].amt.value, key === part ? 1 : 0, key === part ? 2.4 : 1.8, dt);
-    if (medalMat) medalMat.emissiveIntensity = HL.band.amt.value * .2;
+    if (medalMat) medalMat.emissiveIntensity = HL.band.amt.value * .9;
     if (goldMat) goldMat.emissiveIntensity = HL.cap.amt.value * 1.4;
 
     placeTitle(dt);
@@ -934,7 +397,7 @@ export function createBottle(canvas, onProgress = () => {}) {
       const hi = i >= 0 ? HOTSPOTS[i].hi : null;
       if (hi?.r && HL[hi.part]) HL[hi.part].rects.value.forEach((v, k) => {
         const r = hi.r[k]; // pixels on the label image → 0..1 texture coordinates
-        r ? v.set(r[0] / IMG_W, 1 - r[3] / IMG_H, r[2] / IMG_W, 1 - r[1] / IMG_H) : v.set(-1, -1, -1, -1);
+        r ? v.set(r[0] / IMG_W, r[1] / IMG_H, r[2] / IMG_W, r[3] / IMG_H) : v.set(-1, -1, -1, -1);
       });
     },
     setFocusArea(fracFromTop) { areaTop = fracFromTop; },
