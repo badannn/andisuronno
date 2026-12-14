@@ -27,6 +27,32 @@ export const POSES = {
 export function createBottle(canvas, onProgress = () => {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+
+  // ---------- artwork (assets/textures): start downloading right away, with progress ----------
+  const loader = new THREE.TextureLoader();
+  let loaded = 0; const TOTAL = 12;   // 11 files + the glass shapes
+  const tick = v => { loaded++; onProgress(loaded / (TOTAL + 1)); return v; };
+  // decode() unpacks the picture off the main thread, so uploading it later doesn't freeze the page
+  const decoded = im => im.decode ? im.decode().then(() => im, () => im) : im;
+  const tex = (url, srgb = true) => new Promise((ok, no) => loader.load(TEX + url, t => {
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    Promise.resolve(decoded(t.image)).then(() => ok(t));
+  }, undefined, no)).then(tick);
+  const image = url => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = TEX + url; })
+    .then(decoded).then(tick);
+  const pixels = url => image(url).then(im => {
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+    const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(im, 0, 0);
+    return { w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data };
+  });
+  const downloads = Promise.all([
+    tex('label-front.jpg'), tex('cap-mask.png', false), pixels('cap-height.png'), pixels('cap-crest.png'),
+    image('exepublisher-word.png'), image('exepublisher-icon.png'), tex('label-front-mr.png', false), tex('label-front-height.png', false),
+    tex('label-back.jpg'), tex('label-back-mr.png', false), tex('label-back-height.png', false)
+  ]);
+  // lets the browser paint and react to touches between heavy steps
+  const nextTask = () => new Promise(r => setTimeout(r, 0));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
 
@@ -120,7 +146,9 @@ export function createBottle(canvas, onProgress = () => {}) {
     return t;
   }
   const HS = 256;
-  const hammer = (() => {
+  // built a moment after start-up (see "shapes" below) so the first paint isn't held up
+  let hammer = null;
+  const makeHammer = () => {
     const base = sampler(field(HS, 11, [[4, 1, 0], [8, .5, 1], [16, .14, 0]]), HS);
     const wx = sampler(field(HS, 23, [[3, 1, 0], [6, .4, 0]]), HS);
     const wy = sampler(field(HS, 37, [[3, 1, 0], [6, .4, 0]]), HS);
@@ -130,7 +158,7 @@ export function createBottle(canvas, onProgress = () => {}) {
       out[y * HS + x] = base(u + (wx(u, v) - .5) * .22, v + (wy(u, v) - .5) * .35);
     }
     return sampler(out, HS);
-  })();
+  };
   const fineNormal = normalTex(field(256, 5, [[16, 1, 1], [32, .35, 0]]), 256, 2.2);
   fineNormal.repeat.set(10, 6);
 
@@ -145,7 +173,15 @@ export function createBottle(canvas, onProgress = () => {}) {
   const BOTTLE_H = 8.65, BOTTLE_MID = 4.35; // full height with cap, and the point it spins around
   const { smoothstep } = THREE.MathUtils;
 
+  // the body repeats the same cross-section for ~140 rows: work each one out once
+  const ringCache = new Map();
   function ring(a, b, n) {
+    const key = a + ',' + b + ',' + n;
+    let r = ringCache.get(key);
+    if (!r) { r = ringRaw(a, b, n); ringCache.set(key, r); }
+    return r;
+  }
+  function ringRaw(a, b, n) {
     const N = 1000, P = [], cum = [0];
     for (let i = 0; i <= N; i++) {
       const t = i / N * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), e = 2 / n;
@@ -315,7 +351,8 @@ export function createBottle(canvas, onProgress = () => {}) {
       }`
   });
   const liqRows = [[BASE, BW, BD, BN], ...all.filter(r => r[0] > BASE + .02 && r[0] <= LIQ_TOP)];
-  bottle.add(new THREE.Mesh(loft(liqRows, true, false, WALL), liquidMat));
+  const liquid = new THREE.Mesh(new THREE.BufferGeometry(), liquidMat);   // shape filled in by "shapes" below
+  bottle.add(liquid);
 
   // bubbles that rise after a hard shake
   const NB = 90, bubPos = new Float32Array(NB * 3).fill(-1000);
@@ -336,7 +373,7 @@ export function createBottle(canvas, onProgress = () => {}) {
   bottle.add(bubbles);
 
   // ---------- glass ----------
-  const glass = new THREE.Mesh(loft(all, true, false), new THREE.MeshPhysicalMaterial({
+  const glass = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshPhysicalMaterial({
     color: 0xffffff, roughness: 0, metalness: 0, transmission: 1, thickness: 1.45, ior: 1.6,
     attenuationColor: new THREE.Color(0xfff1dc), attenuationDistance: 5,
     specularIntensity: 1, specularColor: new THREE.Color(0xffffff),
@@ -415,20 +452,14 @@ export function createBottle(canvas, onProgress = () => {}) {
     bore.position.y = (top + 6.9) / 2; bore.renderOrder = 1; bottle.add(bore);
   }
 
-  // ---------- artwork (loaded from assets/textures, with progress) ----------
-  const loader = new THREE.TextureLoader();
-  let loaded = 0; const TOTAL = 11;
-  const tick = v => { loaded++; onProgress(loaded / (TOTAL + 1)); return v; };
-  const tex = (url, srgb = true) => new Promise((ok, no) => loader.load(TEX + url, t => {
-    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy(); ok(t);
-  }, undefined, no)).then(tick);
-  const image = url => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = TEX + url; }).then(tick);
-  const pixels = url => image(url).then(im => {
-    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
-    const x = c.getContext('2d'); x.drawImage(im, 0, 0);
-    return { w: im.width, h: im.height, d: x.getImageData(0, 0, im.width, im.height).data };
-  });
+  // ---------- glass + liquid shapes: built in small steps so the page stays responsive ----------
+  const shapes = (async () => {
+    await nextTask(); hammer = makeHammer();
+    await nextTask(); liquid.geometry.dispose(); liquid.geometry = loft(liqRows, true, false, WALL);
+    await nextTask(); glass.geometry.dispose(); glass.geometry = loft(all, true, false);
+    tick();
+  })();
+
   function tinted(img, w, h, fill) {
     const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h);
     const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
@@ -511,11 +542,8 @@ export function createBottle(canvas, onProgress = () => {}) {
     mat.needsUpdate = true;
   }
 
-  const ready = Promise.all([
-    tex('label-front.jpg'), tex('cap-mask.png', false), pixels('cap-height.png'), pixels('cap-crest.png'),
-    image('exepublisher-word.png'), image('exepublisher-icon.png'), tex('label-front-mr.png', false), tex('label-front-height.png', false),
-    tex('label-back.jpg'), tex('label-back-mr.png', false), tex('label-back-height.png', false)
-  ]).then(([labelTex, maskTex, wordH, crest, exeWord, exeIcon, labelMR, labelH, backTex, backMR, backH]) => {
+  const ready = Promise.all([downloads, shapes]).then(async ([[labelTex, maskTex, wordH, crest, exeWord, exeIcon, labelMR, labelH, backTex, backMR, backH]]) => {
+    await nextTask();
     const rc = document.createElement('canvas'); rc.width = 274; rc.height = 365;
     const rx = rc.getContext('2d'); rx.fillStyle = '#000'; rx.fillRect(0, 0, 274, 365);
     rx.fillStyle = '#fff'; rx.beginPath(); rx.roundRect ? rx.roundRect(1, 1, 272, 363, 6) : rx.rect(1, 1, 272, 363); rx.fill();
@@ -538,6 +566,7 @@ export function createBottle(canvas, onProgress = () => {}) {
     patchHighlight(label.material, HL.front);
     patchHighlight(backLabel.material, HL.back);
 
+    await nextTask();
     const band = new THREE.Mesh(new THREE.CylinderGeometry(R + .008, R + .008, .57, 160, 1, true),
       new THREE.MeshPhysicalMaterial({ ...neckBand(exeWord), metalness: 1, roughness: 1, bumpScale: 1.5, clearcoat: .12, clearcoatRoughness: .35, envMapIntensity: 1 }));
     band.position.y = 6.895; band.rotation.y = Math.PI;
@@ -551,6 +580,7 @@ export function createBottle(canvas, onProgress = () => {}) {
     medalMat = medal.material; medalMat.emissive.set(0xffffff); medalMat.emissiveIntensity = 0;
 
     // engraved wordmark on all four cap faces
+    await nextTask();
     const fw = CW * .86, fh = fw * wordH.h / wordH.w;
     capMask.value = maskTex; capHalf.value.set(fw / 2, fh / 2);
     const g = new THREE.PlaneGeometry(fw, fh, 360, Math.round(360 * fh / fw));
@@ -579,6 +609,7 @@ export function createBottle(canvas, onProgress = () => {}) {
       capGroup.add(f);
     });
     // crest pressed into the top of the cap
+    await nextTask();
     const S = 512, cc = document.createElement('canvas'); cc.width = cc.height = S;
     const cx = cc.getContext('2d'), out = cx.createImageData(S, S);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -592,8 +623,20 @@ export function createBottle(canvas, onProgress = () => {}) {
     topM.rotation.x = -Math.PI / 2; topM.position.y = CY + CH / 2 + .0015;
     capGroup.add(topM);
 
+    // send the pictures to the graphics chip one per step (all at once froze the page for a moment)
+    const sent = new Set();
+    scene.traverse(m => {
+      for (const mat of [m.material].flat()) if (mat) {
+        for (const v of Object.values(mat)) if (v?.isTexture) sent.add(v);
+        for (const u of Object.values(mat.uniforms || {})) if (u.value?.isTexture) sent.add(u.value);
+      }
+    });
+    for (const t of sent) { await nextTask(); renderer.initTexture(t); }
+
     // compile every shader now, so the first frames don't stutter
-    renderer.compile(scene, camera);
+    // (compileAsync lets the browser compile in the background where it can)
+    await nextTask();
+    try { await renderer.compileAsync(scene, camera); } catch { renderer.compile(scene, camera); }
     onProgress(1);
   });
 

@@ -1,0 +1,10 @@
+# Source files that don't need to be online
+Andisuronno bottle.html
+ANDISURONNO (1)/
+assets/src/
+.claude/
+serve.ps1
+# originals and print files stay on this PC (the site uses assets/pfp and assets/textures)
+pfp/
+print/
+README.md
