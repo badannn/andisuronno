@@ -217,11 +217,8 @@ function haptic() { navigator.vibrate?.(8); } // Android only; iPhones ignore th
 // Phone tilt (gyroscope). iPhone asks permission on the first tap.
 // ---------------------------------------------------------------------
 let base = null;
-// what the phone has said so far (shown by the ?debug panel)
-const motion = { state: 'not asked yet', tries: 0, error: '', events: 0, empty: 0, last: null };
 function onOrient(e) {
-  motion.events++; motion.last = e;
-  if (e.beta == null) { motion.empty++; return; }
+  if (e.beta == null) return;
   if (!base) base = { b: e.beta, g: e.gamma };
   // slowly re-centre, so however he holds the phone counts as "level"
   base.b += (e.beta - base.b) * .004; base.g += (e.gamma - base.g) * .004;
@@ -236,18 +233,17 @@ function setTilt(x, y) {
 }
 // Safari only shows the permission prompt from a real tap. If the first touch was a scroll or a swipe
 // it refuses (throws), so keep asking on later taps until there is an actual yes or no.
-let askedMotion = false, asking = false, listening = false;
-const listenOrient = () => { if (!listening) { listening = true; addEventListener('deviceorientation', onOrient); } };
-function askMotion(force) {
-  if ((askedMotion && force !== true) || asking) return;
+let askedMotion = false, asking = false;
+function askMotion() {
+  if (askedMotion || asking) return;
   const DOE = window.DeviceOrientationEvent;
   if (DOE && typeof DOE.requestPermission === 'function') {
-    asking = true; motion.tries++; motion.state = 'asking…';
+    asking = true;
     DOE.requestPermission()
-      .then(s => { askedMotion = true; motion.state = s; if (s === 'granted') listenOrient(); })
-      .catch(err => { motion.state = 'Safari refused to ask (not a tap?)'; motion.error = err ? `${err.name}: ${err.message}` : ''; }) // try again next time
+      .then(s => { askedMotion = true; if (s === 'granted') addEventListener('deviceorientation', onOrient); })
+      .catch(() => {})                       // not a tap: try again next time
       .finally(() => { asking = false; });
-  } else { askedMotion = true; motion.state = DOE ? 'no permission needed' : 'not supported'; if (DOE) listenOrient(); }
+  } else { askedMotion = true; if (DOE) addEventListener('deviceorientation', onOrient); }
 }
 addEventListener('touchend', askMotion, { once: false, passive: true });
 addEventListener('click', askMotion);
@@ -256,42 +252,6 @@ addEventListener('pointermove', e => {
   if (e.pointerType !== 'mouse') return;
   setTilt((e.clientY / innerHeight - .5) * 1.2, (e.clientX / innerWidth - .5) * 1.2);
 });
-
-// ---------------------------------------------------------------------
-// Test panel for the gyroscope: open the site with ?debug at the end of the address.
-// Shows whether Safari asked for motion permission, the answer, and the live sensor values.
-// ---------------------------------------------------------------------
-if (new URLSearchParams(location.search).has('debug')) {
-  const box = document.createElement('div');
-  box.style.cssText = 'position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:9999;' +
-    'padding:10px 12px;border-radius:14px;background:rgba(0,0,0,.82);color:#fff;font:12px/1.45 ui-monospace,Menlo,monospace;' +
-    'white-space:pre-wrap;-webkit-user-select:text;user-select:text;pointer-events:auto';
-  const text = document.createElement('div');
-  const btn = document.createElement('button');
-  btn.textContent = 'Cere permisiunea pentru giroscop';
-  btn.style.cssText = 'margin-top:8px;padding:10px 14px;border-radius:10px;background:#e9c27a;color:#2a0c03;font:600 14px system-ui';
-  btn.addEventListener('click', e => { e.stopPropagation(); askMotion(true); });
-  box.append(text, btn);
-  document.body.append(box);
-  const ua = navigator.userAgent;
-  const inApp = (ua.match(/FBAN|FBAV|Messenger|Instagram|WhatsApp|Snapchat|TikTok|musical_ly|Line\/|GSA\//) || [])[0];
-  const DOE = window.DeviceOrientationEvent;
-  const f = v => v == null ? '—' : v.toFixed(1);
-  setInterval(() => {
-    const l = motion.last;
-    text.textContent = [
-      'GIROSCOP · test',
-      `browser: ${inApp ? 'în aplicația ' + inApp + ' (deschide în Safari!)' : 'Safari / browser normal'}`,
-      `https: ${isSecureContext ? 'da' : 'NU'}`,
-      `senzor în browser: ${DOE ? 'da' : 'NU'} · cere permisiune: ${DOE && typeof DOE.requestPermission === 'function' ? 'da' : 'nu'}`,
-      `permisiune: ${motion.state}${motion.tries ? ` (încercări: ${motion.tries})` : ''}`,
-      motion.error ? `eroare: ${motion.error}` : '',
-      `date primite: ${motion.events}${motion.empty ? ` (goale: ${motion.empty})` : ''}`,
-      l ? `beta ${f(l.beta)}° · gamma ${f(l.gamma)}° · alpha ${f(l.alpha)}°` : 'beta/gamma: —',
-      `înclinare folosită: x ${getComputedStyle(root).getPropertyValue('--tx').trim()} · y ${getComputedStyle(root).getPropertyValue('--ty').trim()}`
-    ].filter(Boolean).join('\n');
-  }, 200);
-}
 
 // ---------------------------------------------------------------------
 // Reviews (from assets/reviews.json)
