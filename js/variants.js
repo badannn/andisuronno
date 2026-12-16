@@ -1,9 +1,8 @@
 // =====================================================================
-//  The bottles in the collection, in the order you slide through them.
-//  To add a special edition: give it its own 3D model in assets/ and
-//  change one of the entries below. The AFG edition takes the 2nd place
-//  (still an Originale copy); DOOMSDAY LOADED is the 3rd (its own look,
-//  but still the Originale bottle until its 3D model is ready).
+//  The bottles in the collection, in the order you slide through them:
+//  Originale, AFG Sauce, Doomsday Loaded, Andoomronno. All use the
+//  Originale 3D bottle; each special edition brings its own textures
+//  (assets/<edition>/, built by the scripts in print/<edition>/).
 //
 //   name   : big name under the bottle
 //   sub    : small line under the name
@@ -11,6 +10,12 @@
 //   buy    : where "Order" goes
 //   info   : the paragraphs on the Info card
 //   theme  : the background and colours while this bottle is in the middle
+//   label  : (optional) its own front/back label pictures and relief/shine maps
+//   cap    : (optional) its own cap and neck seal picture
+//   hue    : (optional) turns every amber thing on the bottle round the colour wheel (degrees)
+//   glass  : (optional) 'clear': clear glass, no amber glow
+//   liquid : (optional) { type: 'sauce' } and how it flows (see makeFluid in js/vendor/andisuronno.js)
+//   collab : (optional) swaps the top header for "Andișuronno × partner logo"
 // =====================================================================
 
 // A theme = the backdrop behind the bottles + the colours of the page.
@@ -26,6 +31,14 @@ export const THEMES = {
     rim: [0xffa050, 0xff8a35],
     smoke: null,
     css: ''
+  },
+  // the kebab shop's menu boards: deep green at the top and bottom, lime, and a bright yellow glow in the middle
+  afg: {
+    edge: '#0c3510',
+    stops: [[0, '#0c3510'], [.04, '#0c3510'], [.22, '#2c7419'], [.37, '#76b02a'], [.48, '#cfdb2b'], [.545, '#f0e835'], [.62, '#a8cb2f'], [.8, '#337f1e'], [.96, '#0c3510'], [1, '#0c3510']],
+    rim: [0xf4ff70, 0xa6ff5c],
+    smoke: null,
+    css: 'theme-afg'
   },
   // black at the top and bottom, a toxic green glow through the middle, green smoke
   doom: {
@@ -50,18 +63,66 @@ const ORIGINALE = {
   ]
 };
 
+const AFG_SAUCE = {
+  ...ORIGINALE,
+  name: 'AFG Sauce',
+  sub: 'Garlic sauce · Limited edition',
+  title: 'Andișuronno AFG Sauce',
+  theme: THEMES.afg,
+  // labels and cap in the kebab shop's colours (print/afg-sauce/build-afg.ps1, build-afg-back.ps1, build-afg-cap.ps1)
+  label: { front: 'assets/afg-sauce/label-front.jpg', orm: 'assets/afg-sauce/label-front-orm.jpg',
+           back: 'assets/afg-sauce/label-back.jpg', backOrm: 'assets/afg-sauce/label-back-orm.jpg', tint: '#ffffff' },
+  cap: 'assets/afg-sauce/regalia.jpg',
+  glass: 'clear',
+  // a thick sauce: answers slowly and settles without sloshing (stiff, damp: how hard it is pulled level and
+  // how much it is held back; kick: how much a shake moves it; calm: how quickly its ripples die down)
+  liquid: { type: 'sauce', flow: { stiff: .4, damp: 2.6, kick: .35, calm: 3 } },
+  collab: { text: 'AFG Kebab', alt: 'Turkish AFG Kebab', kicker: 'Limited Edition' },
+  info: [
+    'Turkish AFG Kebab’s garlic sauce, bottled as an Andișuronno: thick, creamy, with fresh herbs and red chilli flakes.',
+    'Shake well, it is a sauce. Limited edition, while the kebab shop lasts.'
+  ]
+};
+
+const DOOMSDAY = {
+  ...ORIGINALE,
+  name: 'Doomsday Loaded',
+  sub: 'Amaretto liqueur · Limited time only',
+  title: 'Andișuronno Doomsday Loaded',
+  theme: THEMES.doom,
+  // its own labels (print/doom-loaded/build.ps1, build-back.ps1), printed without the original's warm tint
+  label: { front: 'assets/doom-loaded/label-front.jpg', orm: 'assets/doom-loaded/label-front-orm.jpg',
+           back: 'assets/doom-loaded/label-back.jpg', backOrm: 'assets/doom-loaded/label-back-orm.jpg', tint: '#ffffff' },
+  // its own cap and neck seal colours (print/doom-loaded/build-cap.ps1): silver instead of gold, green instead of teal
+  cap: 'assets/doom-loaded/regalia.jpg',
+  // every amber thing on the bottle (the liquid, the warm glows in the glass, the warm reflections) turned
+  // round the colour wheel by this many degrees. 88 = Doom green
+  hue: 88,
+  // collab header at the top: Andișuronno × partner.
+  // logo: put the partner's logo here (transparent PNG); until the file exists, the text shows instead
+  collab: { logo: 'assets/collab/avengers-doomsday.png', alt: 'Avengers: Doomsday', text: 'Doomsday', kicker: 'Special Edition' },
+  info: [
+    'A special edition for the end of the world. The same Andișuronno, loaded for doomsday.',
+    'Limited time only. When it’s gone, it’s gone, and so is everything else.'
+  ]
+};
+
 export const VARIANTS = [
   { ...ORIGINALE },
-  { ...ORIGINALE },   // placeholder: AFG edition goes here
+  AFG_SAUCE,
+  DOOMSDAY,
   {
-    ...ORIGINALE,     // still the Originale bottle until the DOOMSDAY LOADED 3D model exists
-    name: 'Doomsday Loaded',
-    sub: 'Special edition · Limited time only',
-    title: 'Andișuronno Doomsday Loaded',
-    theme: THEMES.doom,
+    ...DOOMSDAY,
+    name: 'Andoomronno',
+    sub: 'Amaretto liqueur · Doom edition',
+    title: 'Andoomronno',
+    // the Doomsday bottle, its labels titled ANDOOMRONNO (build.ps1 -Andoom, build-back.ps1 -Andoom in print/doom-loaded)
+    label: { front: 'assets/andoomronno/label-front.jpg', orm: 'assets/andoomronno/label-front-orm.jpg',
+             back: 'assets/andoomronno/label-back.jpg', backOrm: 'assets/andoomronno/label-back-orm.jpg', tint: '#ffffff' },
+    cap: 'assets/andoomronno/regalia.jpg',
     info: [
-      'A special edition for the end of the world. The same Andișuronno, loaded for doomsday.',
-      'Limited time only. When it’s gone, it’s gone, and so is everything else.'
+      'The world’s favourite Doomsday fan amaretto, under its own name.',
+      'Forged in emerald shadow. The recipe stays locked away, known only to DOOM himself.'
     ]
   }
 ];

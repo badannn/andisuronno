@@ -68,6 +68,7 @@ function select(i) {
   $('#infoText').innerHTML = '';
   for (const p of v.info) { const el = document.createElement('p'); el.textContent = p; $('#infoText').appendChild(el); }
   $('#orderLink').href = v.buy;
+  showCollab(v.collab);
   // the page colours follow the bottle's theme (the 3D backdrop fades by itself)
   for (const t of new Set(VARIANTS.map(x => x.theme))) if (t.css) root.classList.toggle(t.css, t === v.theme);
   root.style.setProperty('--edge', v.theme.edge);
@@ -78,6 +79,22 @@ function select(i) {
     haptic();
   }
 }
+// collab header: "Andișuronno × partner". Uses the partner's logo file if it's there, else its name in metal letters.
+const collabLogo = $('#collabLogo'), collabPartner = $('#collabPartner');
+collabLogo.addEventListener('load', () => collabPartner.classList.remove('no-logo'));
+collabLogo.addEventListener('error', () => collabPartner.classList.add('no-logo'));
+function showCollab(c) {
+  $('#brand').classList.toggle('is-collab', !!c);
+  $('#brand .collab').setAttribute('aria-hidden', c ? 'false' : 'true');
+  $('#brand .brand-main').setAttribute('aria-hidden', c ? 'true' : 'false');
+  if (!c) return;
+  if (!c.logo) { collabPartner.classList.add('no-logo'); collabLogo.removeAttribute('src'); }   // no logo at all: the name
+  else if (collabLogo.getAttribute('src') !== c.logo) { collabPartner.classList.add('no-logo'); collabLogo.src = c.logo; }
+  collabLogo.alt = c.alt;
+  $('#collabText').textContent = c.text;
+  $('#collabKicker').textContent = c.kicker || '';
+}
+
 select(0);
 $('#prev').addEventListener('click', () => select(scene.index - 1));
 $('#next').addEventListener('click', () => select(scene.index + 1));

@@ -39,9 +39,23 @@
   <!-- swipe here to slide between bottles; tap a bottle to look at it up close -->
   <div class="touch-layer" id="touch"></div>
 
-  <header class="brand">
-    <img class="wordmark" src="assets/andisuronno-wordmark.svg" alt="Andișuronno">
-    <p class="kicker">Collection</p>
+  <!-- normal header, or a collab header (Andișuronno × partner) for bottles that have one (js/variants.js) -->
+  <header class="brand" id="brand">
+    <div class="brand-main">
+      <img class="wordmark" src="assets/andisuronno-wordmark.svg" alt="Andișuronno">
+      <p class="kicker">Collection</p>
+    </div>
+    <div class="collab" aria-hidden="true">
+      <div class="collab-row">
+        <img class="collab-own" src="assets/andisuronno-wordmark.svg" alt="Andișuronno">
+        <span class="collab-x" aria-hidden="true">×</span>
+        <span class="collab-partner" id="collabPartner">
+          <img id="collabLogo" alt="">
+          <b id="collabText"></b>
+        </span>
+      </div>
+      <p class="kicker" id="collabKicker"></p>
+    </div>
   </header>
 
   <!-- arrows for computers (phones swipe) -->

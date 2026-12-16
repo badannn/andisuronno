@@ -23,13 +23,36 @@ export function createCollection(canvas, variants, onProgress = () => {}) {
   camera.position.set(0, 0, CAM_Z);
   scene.add(camera);
 
+  // ---------- a bottle's own colour (variants.js: 'hue', or glass: 'clear') ----------
+  // the usual hue-turn matrix (the same as CSS hue-rotate): turns colours round the colour wheel, keeps brightness.
+  // Amber + 88 degrees = Doom green.
+  const hueTurn = deg => {
+    const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180);
+    return new THREE.Matrix3().set(
+      .213 + .787 * c - .213 * s, .715 - .715 * c - .715 * s, .072 - .072 * c + .928 * s,
+      .213 - .213 * c + .143 * s, .715 + .285 * c + .140 * s, .072 - .072 * c - .283 * s,
+      .213 - .213 * c - .787 * s, .715 - .715 * c + .715 * s, .072 + .928 * c + .072 * s);
+  };
+  // clear glass: every warm thing goes neutral grey (same brightness)
+  const grey = () => new THREE.Matrix3().set(.213, .715, .072, .213, .715, .072, .213, .715, .072);
+  // what a variant does to the warm colours: { key, m } (a colour matrix), or null for the original amber
+  const lookOf = v => v.hue ? { key: 'hue' + v.hue, m: hueTurn(v.hue) } : v.glass === 'clear' ? { key: 'clear', m: grey() } : null;
+  const turned = (color, look) => {
+    if (!look) return color;
+    color.applyMatrix3(look.m);
+    return color.setRGB(Math.max(0, color.r), Math.max(0, color.g), Math.max(0, color.b));
+  };
+
   // ---------- studio lighting (same as the main site) ----------
+  // The reflections come from a little studio of softboxes. A bottle with its own colour gets its own copy of
+  // it, with the warm softboxes turned the same way, so the amber glints on its glass and cap turn too.
   const pmrem = new THREE.PMREMGenerator(renderer);
-  {
+  const studio = (look = null) => {
     const s = new THREE.Scene();
-    s.add(new THREE.Mesh(new THREE.SphereGeometry(30, 32, 16), new THREE.MeshBasicMaterial({ color: 0x0a0503, side: THREE.BackSide })));
+    const col = (hex, k = 1) => turned(new THREE.Color(hex), look).multiplyScalar(k);
+    s.add(new THREE.Mesh(new THREE.SphereGeometry(30, 32, 16), new THREE.MeshBasicMaterial({ color: col(0x0a0503), side: THREE.BackSide })));
     const box = (w, h, hex, k, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(k), side: THREE.DoubleSide }));
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: col(hex, k), side: THREE.DoubleSide }));
       m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m);
     };
     box(12, 5, 0xffffff, 5, 0, 14, 3);
@@ -37,9 +60,17 @@ export function createCollection(canvas, variants, onProgress = () => {}) {
     box(2.2, 16, 0xfff3e6, 5, 10, 1, 4);
     box(18, 9, 0xff8a2e, 3.2, 0, -1, -12);
     box(10, 3, 0xffb27a, 1.2, 0, -6, 10);
-    scene.environment = pmrem.fromScene(s, 0.02).texture;
-  }
-  scene.add(new THREE.HemisphereLight(0xffe2c0, 0x1a0800, 0.35));
+    const env = pmrem.fromScene(s, 0.02).texture;
+    s.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+    return env;
+  };
+  scene.environment = studio();
+  const studios = new Map();
+  const studioFor = look => { if (!studios.has(look.key)) studios.set(look.key, studio(look)); return studios.get(look.key); };
+  // the soft fill light follows the bottle in the middle, like the rim lights (see the animation loop)
+  const hemi = new THREE.HemisphereLight(0xffe2c0, 0x1a0800, 0.35);
+  scene.add(hemi);
+  const hemiCols = variants.map(v => [turned(new THREE.Color(0xffe2c0), lookOf(v)), turned(new THREE.Color(0x1a0800), lookOf(v))]);
   const key = new THREE.DirectionalLight(0xfff1dc, 1.8); key.position.set(-5, 10, 9); scene.add(key);
   const rimL = new THREE.DirectionalLight(0xffa050, 2.4); rimL.position.set(-8, 3, -7); scene.add(rimL);
   const rimR = new THREE.DirectionalLight(0xff8a35, 2.4); rimR.position.set(8, 3, -7); scene.add(rimR);
@@ -144,22 +175,159 @@ export function createCollection(canvas, variants, onProgress = () => {}) {
     return files.get(url);
   };
 
+  // a variant can bring its own front label: a colour picture and a relief/shine map (ORM) in the
+  // original's layout and sizes (see variants.js). Each file is downloaded once.
+  const texLoader = new THREE.TextureLoader();
+  const pictures = new Map();
+  const picture = url => {
+    if (!pictures.has(url)) pictures.set(url, texLoader.loadAsync(new URL('../' + url, import.meta.url).href));
+    return pictures.get(url);
+  };
+  // the new picture in place of the old one, with all of the old texture's settings (flip, colours, wrapping)
+  const swap = (old, pic) => { const t = old.clone(); t.source = pic.source; t.needsUpdate = true; return t; };
+  const ownLabel = (mesh, label, [pic, relief]) => {
+    const mat = mesh.material = mesh.material.clone();   // this bottle only
+    const oldOrm = mat.metalnessMap;
+    mat.map = swap(mat.map, pic);
+    const orm = swap(oldOrm, relief);
+    for (const k of ['metalnessMap', 'roughnessMap', 'aoMap', 'bumpMap']) if (mat[k] === oldOrm) mat[k] = orm;
+    if (label.tint) mat.color.set(label.tint);           // the original label is printed with a warm tint
+    mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    foil(mat);
+  };
+  // the cap and the neck seal share one material and one picture: one copy for both, for this bottle only
+  const ownCap = (meshes, pic) => {
+    const mat = meshes[0].material.clone();
+    mat.map = swap(mat.map, pic);
+    mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    for (const m of meshes) m.material = mat;
+  };
+  // A bottle with its own colour ('hue'): every amber thing on it is turned round the colour wheel.
+  // The liquid's own (amber) shader gets the turn at the very end, so its shading, bubbles and highlights stay.
+  const tintLiquid = (bottle, deg) => {
+    const mat = bottle.getObjectByName('Liquid')?.material;
+    if (!mat?.isShaderMaterial) return;
+    mat.uniforms.uTint = { value: hueTurn(deg) };
+    mat.fragmentShader = mat.fragmentShader
+      .replace('uniform float uTime;', 'uniform float uTime;\n    uniform mat3 uTint;')
+      .replace('gl_FragColor=vec4(col,1.);', 'gl_FragColor=vec4(max(uTint*col,0.),1.);');
+    mat.needsUpdate = true;
+  };
+  // Its other materials: reflections from the turned studio; the glass also has two warm glows built into its
+  // shader (light through the shoulders and the heavy base) and a warm tint inside: all turned the same way.
+  const vec3 = c => `vec3(${c.r.toFixed(4)},${c.g.toFixed(4)},${c.b.toFixed(4)})`;
+  const tintMaterial = (name, mat, look) => {
+    if (mat.userData.look === look.key) return;       // the cap and the neck seal share one
+    mat.userData.look = look.key;
+    if (mat.isMeshStandardMaterial) mat.envMap = studioFor(look);
+    if (name === 'Glass') {
+      const base = mat.onBeforeCompile;
+      const glow = (r, g, b) => vec3(turned(new THREE.Color(r, g, b), look));
+      mat.onBeforeCompile = (shader, r) => {
+        base.call(mat, shader, r);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('vec3(.195,.082,.030)', glow(.195, .082, .030))
+          .replace('vec3(.039,.015,.006)', glow(.039, .015, .006));
+      };
+      mat.customProgramCacheKey = () => 'glass-' + look.key;
+      turned(mat.attenuationColor, look);
+    }
+    mat.needsUpdate = true;
+  };
+  // A sauce instead of the liqueur: its own look on the same moving surface (the same uniforms, so the
+  // physics still drives it): pale garlic cream with chilli flakes, herb bits and small trapped air bubbles.
+  const SAUCE = `
+    uniform vec4 uState;
+    uniform float uTime;
+    varying vec3 vLocal,vEye,vN;
+    varying float vTop;
+    float h1(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+    vec3 h3(vec3 p){return fract(sin(vec3(dot(p,vec3(127.1,311.7,74.7)),dot(p,vec3(269.5,183.3,246.1)),dot(p,vec3(113.5,271.9,124.6))))*43758.5453);}
+    // the nearest seeded point in the cells around p (a cell has one if its seed is under 'rate'); s: that seed 0..1
+    float spot(vec3 p,float rate,out float s,out vec3 d){
+      vec3 c=floor(p);float best=9.;s=1.;d=vec3(1.);
+      for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)for(int k=-1;k<=1;k++){
+        vec3 g=c+vec3(float(i),float(j),float(k));float r=h1(g);
+        if(r>rate)continue;
+        vec3 dd=p-(g+.15+.7*h3(g));float l=length(dd);
+        if(l<best){best=l;s=r/rate;d=dd;}
+      }
+      return best;
+    }
+    void main(){
+      vec3 N=normalize(vN),V=normalize(vEye),P=vLocal;
+      float face=clamp(dot(N,V),0.,1.);
+      // the cream: pale garlic white, a touch greener in soft swirls
+      float sw=.5+.5*sin(P.y*2.3+1.7*sin(P.x*1.9+P.z*2.6));
+      vec3 col=mix(vec3(.54,.58,.34),vec3(.45,.53,.29),sw*.55);
+      // chilli flakes (most) and herb bits
+      float s;vec3 d;
+      float f=spot(P*6.,.42,s,d);
+      float size=.14+.13*fract(s*7.13);
+      float ragged=f*(1.+.45*sin(atan(d.y,d.x)*3.+s*20.));
+      float flake=1.-smoothstep(size*.7,size,ragged);
+      vec3 fc=s<.66?mix(vec3(.50,.05,.02),vec3(.78,.16,.04),fract(s*13.)):vec3(.17,.28,.08);
+      col=mix(col,fc,flake*(s<.66?1.:.8));
+      // small air bubbles caught in the sauce
+      float bs;vec3 bd;
+      float b=spot(P*4.+31.,.2,bs,bd);
+      float r=.11+.1*bs;
+      float inside=1.-smoothstep(r-.02,r,b);
+      float ring=smoothstep(r-.045,r-.012,b)*(1.-smoothstep(r-.012,r+.01,b));
+      col=mix(col,col*1.08+.05,inside*.6);
+      col*=1.-ring*.55;
+      col+=inside*(1.-smoothstep(0.,r*.4,length(bd.xy-r*vec2(-.35,.38))))*.8;
+      // light: soft, from the top left; glossy highlights like a wet sauce
+      vec3 L=normalize(vec3(-.45,.75,.55));
+      col*=(.58+.42*max(dot(N,L),0.))*(.84+.16*face);
+      vec3 R=reflect(-V,N);
+      float spec=pow(max(0.,dot(R,normalize(vec3(-.6,.6,.7)))),70.)+.55*pow(max(0.,dot(R,normalize(vec3(.75,.25,.6)))),46.);
+      col+=spec*1.1+vec3(.85,.9,.8)*pow(1.-face,3.)*.16;
+      // the top of the sauce: smooth and a little brighter
+      col=mix(col,col*1.06+spec*.3,smoothstep(.03,.6,vTop));
+      gl_FragColor=vec4(col,1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`;
+  const sauceLiquid = bottle => {
+    const mesh = bottle.getObjectByName('Liquid'), old = mesh?.material;
+    if (!old?.isShaderMaterial) return;
+    mesh.material = new THREE.ShaderMaterial({ uniforms: { uState: old.uniforms.uState, uTime: old.uniforms.uTime }, vertexShader: old.vertexShader, fragmentShader: SAUCE });
+    old.dispose();
+  };
+  const setUp = (name, mat) => {
+    if (mat.map) mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    if (name === 'Glass') lightGlass(mat);
+    if (name === 'Label_Front' || name === 'Label_Back') foil(mat);
+  };
+
   const ready = Promise.all(items.map(async (it, i) => {
-    const asset = await load(variants[i].model);
+    const v = variants[i];
+    const [asset, label, back, cap] = await Promise.all([
+      load(v.model),
+      v.label ? Promise.all([picture(v.label.front), picture(v.label.orm)]) : null,
+      v.label?.back ? Promise.all([picture(v.label.back), picture(v.label.backOrm)]) : null,
+      v.cap ? picture(v.cap) : null
+    ]);
+    const capParts = [];
     for (const name of PARTS) {
       const src = asset.getObjectByName(name);
       if (!src) continue;
       const m = src.clone();
       m.position.y += 4.32;
       it.bottle.add(m);
-      const mat = m.material;
-      if (patched.has(mat)) continue;           // copies share materials: set them up only once
-      patched.add(mat);
-      if (mat.map) mat.map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      if (name === 'Glass') lightGlass(mat);
-      if (name === 'Label_Front' || name === 'Label_Back') foil(mat);
+      if (name === 'Label_Front' && label) ownLabel(m, v.label, label);               // its own material already
+      else if (name === 'Label_Back' && back) ownLabel(m, v.label, back)
+      else if ((name === 'Cap' || name === 'Neck_Seal') && cap) capParts.push(m);     // (made below)
+      else if (lookOf(v)) { m.material = m.material.clone(); setUp(name, m.material); }  // this bottle only: gets its colour below
+      else if (!patched.has(m.material)) { patched.add(m.material); setUp(name, m.material); }  // copies share materials: set up once
     }
-    it.fluid = makeFluid(it.bottle);
+    if (capParts.length) ownCap(capParts, cap);
+    const look = lookOf(v);
+    if (look) it.bottle.traverse(o => { if (o.isMesh && o.name !== 'Liquid') tintMaterial(o.name, o.material, look); });
+    it.fluid = makeFluid(it.bottle, v.liquid?.flow);       // (flow: how thick it is, see variants.js)
+    if (v.liquid?.type === 'sauce') sauceLiquid(it.bottle);
+    else if (v.hue) tintLiquid(it.bottle, v.hue);
     it.fluid.step(1 / 60);
     it.pivot.visible = true;
   })).then(async () => {
@@ -207,6 +375,11 @@ export function createCollection(canvas, variants, onProgress = () => {}) {
     }
     rimL.color.setRGB(0, 0, 0); rimR.color.setRGB(0, 0, 0);
     rimCols.forEach(([l, r], k) => { rimL.color.add(tmpC.copy(l).multiplyScalar(weight[k])); rimR.color.add(tmpC.copy(r).multiplyScalar(weight[k])); });
+    hemi.color.setRGB(0, 0, 0); hemi.groundColor.setRGB(0, 0, 0);
+    hemiCols.forEach(([sky, ground], i) => {
+      const w = Math.max(0, 1 - Math.abs(i - clamp(pos, 0, variants.length - 1)));
+      if (w) { hemi.color.add(tmpC.copy(sky).multiplyScalar(w)); hemi.groundColor.add(tmpC.copy(ground).multiplyScalar(w)); }
+    });
 
     const inspect = mode === 'inspect', sheet = mode === 'sheet';
     // how big the bottles are and where the middle one sits (as parts of the screen height)
