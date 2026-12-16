@@ -364,7 +364,7 @@ function startConfetti() {
   cx = cv.getContext('2d');
   const dpr = Math.min(devicePixelRatio, 2);
   cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const colors = ['#f3d999', '#e3c07a', '#c39a4c', '#ffffff', '#1d5fae', '#ff9a3c'];
+  const colors = ['#f3d999', '#e3c07a', '#c39a4c', '#ffffff', '#007b99', '#ff9a3c'];
   parts = Array.from({ length: 160 }, () => ({
     x: innerWidth / 2 + (Math.random() - .5) * 60, y: innerHeight * .45,
     vx: (Math.random() - .5) * 13, vy: -Math.random() * 15 - 5,
