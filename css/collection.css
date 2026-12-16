@@ -1,0 +1,96 @@
+/* =====================================================================
+   ANDIȘURONNO · The Collection
+   Builds on css/style.css (glass, splash, brand, dock, buttons).
+   The page has three states, set as classes on #stage:
+     (none)      browse: slide between bottles
+     .has-sheet  the Buy or Info card is open
+     .inspecting one bottle up close
+   ===================================================================== */
+
+.collection { overflow: hidden; }
+.collection .touch-layer { z-index: 0; cursor: grab; }
+.collection .touch-layer:active { cursor: grabbing; }
+.collection > :not(.touch-layer) { z-index: 2; }
+
+/* everything that steps aside when a card opens or a bottle is inspected */
+.collection .brand, .variant, .dock, .nav-arrow { transition: opacity .45s var(--ease), translate .6s var(--ease); }
+.has-sheet .brand, .inspecting .brand { opacity: 0; translate: 0 -12px; }
+.has-sheet .variant, .has-sheet .dock,
+.inspecting .variant, .inspecting .dock, .inspecting .nav-arrow { opacity: 0; translate: 0 18px; pointer-events: none; }
+.inspecting .nav-arrow { translate: 0; }
+
+/* ---------- name of the bottle in the middle ---------- */
+.variant {
+  position: absolute; left: 0; right: 0; top: 71svh; text-align: center; pointer-events: none;
+}
+.variant-name {
+  margin: 0; font-size: clamp(26px, 8vw, 36px); font-weight: 700; letter-spacing: -.01em;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, .3);
+}
+.variant-sub {
+  margin: .5svh 0 0; font-family: var(--thin); font-size: clamp(12px, 3.4vw, 15px);
+  letter-spacing: .18em; text-transform: uppercase; color: var(--ink-soft);
+}
+/* the name swaps with a small slide when you change bottle */
+.variant.swap .variant-name, .variant.swap .variant-sub { animation: swap .5s var(--ease); }
+@keyframes swap { from { opacity: 0; transform: translateY(8px); } }
+
+.pager { display: flex; justify-content: center; gap: 7px; margin-top: 1.6svh; pointer-events: auto; }
+.pager button { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, .35); transition: width .4s var(--ease), background .3s; }
+.pager button[aria-current="true"] { width: 22px; border-radius: 99px; background: #fff; }
+/* a bigger invisible target for fingers */
+.pager button { position: relative; }
+.pager button::after { content: ""; position: absolute; inset: -12px -4px; }
+
+/* ---------- dock: a little lower than on the main page ---------- */
+.collection .dock { top: calc(87svh - var(--safe-b) * .4); }
+
+/* ---------- arrows (computers only) ---------- */
+.nav-arrow {
+  position: absolute; top: 45.5svh; width: 52px; height: 52px; margin-top: -26px; border-radius: 50%;
+  display: none; place-items: center;
+}
+.nav-arrow svg { width: 24px; height: 24px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nav-arrow.prev { left: 3%; }
+.nav-arrow.next { right: 3%; }
+.nav-arrow:disabled { opacity: .25; cursor: default; }
+.has-sheet .nav-arrow { top: 25.5svh; }
+@media (hover: hover) and (pointer: fine) { .nav-arrow { display: grid; } }
+
+/* ---------- inspect ---------- */
+.inspect-close {
+  position: absolute; top: calc(var(--safe-t) + 2.5svh); right: 5%; width: 48px; height: 48px;
+  opacity: 0; scale: .7; pointer-events: none; transition: opacity .35s, scale .5s var(--spring);
+}
+.inspecting .inspect-close { opacity: 1; scale: 1; pointer-events: auto; }
+.inspect-hint { bottom: calc(var(--safe-b) + 4svh); opacity: 0; pointer-events: none; }
+.inspecting .inspect-hint { opacity: 1; transition-delay: .3s; }
+.inspecting .touch-layer { cursor: move; }
+
+/* ---------- cards (Buy / Info) ---------- */
+.sheet {
+  position: absolute; left: 4.5%; right: 4.5%; bottom: calc(var(--safe-b) + 2.5svh);
+  max-height: 56svh; overflow-y: auto; scrollbar-width: none;
+  border-radius: 34px; padding: 24px 24px 22px; text-align: center;
+  background-color: rgba(40, 14, 6, .35);
+  transform: translateY(40px) scale(.96); opacity: 0;
+  transition: transform .6s var(--spring), opacity .35s;
+}
+.sheet::-webkit-scrollbar { display: none; }
+.sheet.show { transform: none; opacity: 1; }
+.sheet .close { position: absolute; top: 10px; right: 10px; z-index: 1; }
+.sheet .kicker { margin: 4px 0 0; font-size: clamp(11px, 3.2vw, 14px); }
+
+/* Buy */
+#sheet-buy { display: grid; justify-items: center; }
+#sheet-buy .price-title { margin: 2svh 0 0; font-size: clamp(44px, 14vw, 64px); margin-right: 0; }
+#sheet-buy .price { margin-top: 6px; }
+#sheet-buy .tagline { margin: 2svh 0 0; text-align: center; font-size: clamp(17px, 4.8vw, 21px); }
+#sheet-buy .btn-pill { margin-top: 3svh; width: 100%; max-width: 330px; min-height: 64px; }
+#sheet-buy[hidden] { display: none; }
+
+/* Info */
+#sheet-info .wordmark { width: 48%; max-width: 200px; margin: 6px auto 12px; }
+#sheet-info h2 { margin: 0 0 10px; font-size: clamp(19px, 5.4vw, 23px); font-weight: 700; }
+.info-text p { margin: 0 auto .8em; max-width: 36ch; font-size: clamp(15px, 4.2vw, 17px); line-height: 1.42; color: rgba(255, 255, 255, .92); }
+#sheet-info footer { margin-top: 1.2svh; font-size: 12px; letter-spacing: .04em; color: rgba(255, 255, 255, .6); }

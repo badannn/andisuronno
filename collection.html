@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Andișuronno · The Collection</title>
+<meta name="description" content="Every Andișuronno bottle in one place: Originale and the special editions.">
+<meta name="theme-color" content="#170602">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="assets/bottle-icon.svg" type="image/svg+xml">
+<link rel="preload" href="assets/andisuronno-wordmark.png" as="image" crossorigin fetchpriority="high">
+<!-- the same look as the main site, plus a few extras for this page -->
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/collection.css">
+<script type="importmap">{ "imports": { "three": "./js/vendor/three.module.js" } }</script>
+<script type="module" src="js/collection.js"></script>
+<link rel="modulepreload" href="js/vendor/three.module.js">
+<link rel="modulepreload" href="js/collection-scene.js">
+<link rel="modulepreload" href="js/variants.js">
+<link rel="modulepreload" href="js/vendor/andisuronno.js">
+<link rel="preload" href="assets/Andisuronno.glb" as="fetch" crossorigin>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300;400&display=swap" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Josefin+Sans:wght@300;400&display=swap"></noscript>
+</head>
+<body>
+
+<!-- the 3D bottles, behind everything -->
+<canvas id="scene" aria-hidden="true"></canvas>
+
+<!-- ============ SPLASH: grey logo that fills with white while loading ============ -->
+<div id="splash" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+  <div class="splash-logo" aria-hidden="true"></div>
+</div>
+
+<main class="view collection" id="stage" aria-label="The Andișuronno collection">
+  <!-- swipe here to slide between bottles; tap a bottle to look at it up close -->
+  <div class="touch-layer" id="touch"></div>
+
+  <header class="brand">
+    <img class="wordmark" src="assets/andisuronno-wordmark.svg" alt="Andișuronno">
+    <p class="kicker">Collection</p>
+  </header>
+
+  <!-- arrows for computers (phones swipe) -->
+  <button class="nav-arrow glass press prev" id="prev" type="button" aria-label="Previous bottle">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button class="nav-arrow glass press next" id="next" type="button" aria-label="Next bottle">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+
+  <!-- the name of the bottle in the middle -->
+  <div class="variant" id="variant" aria-live="polite">
+    <p class="variant-name" id="variantName"></p>
+    <p class="variant-sub" id="variantSub"></p>
+    <div class="pager" id="pager"></div>
+  </div>
+
+  <!-- iOS-style switcher, like the main site: tap a circle, then tap the pill -->
+  <nav class="dock" id="dock" aria-label="Actions"></nav>
+
+  <!-- up close: drag to turn, pinch to zoom -->
+  <button class="icon-btn glass press inspect-close" id="inspectClose" type="button" aria-label="Close">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <p class="hint inspect-hint" id="inspectHint">Drag to turn · pinch or double-tap to zoom</p>
+
+  <!-- BUY card -->
+  <article class="sheet glass" id="sheet-buy" hidden aria-label="Buy">
+    <button class="icon-btn close" data-close type="button" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <p class="kicker" data-field="name"></p>
+    <h1 class="price-title">PRICELESS</h1>
+    <p class="price"><sup>$</sup>0,00</p>
+    <p class="tagline">You can’t put a price on greatness.</p>
+    <a class="btn-pill glass" id="orderLink" href="index.html#buy">Order</a>
+  </article>
+
+  <!-- INFO card -->
+  <article class="sheet glass" id="sheet-info" hidden aria-label="Info">
+    <button class="icon-btn close" data-close type="button" aria-label="Close">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <img class="wordmark" src="assets/andisuronno-wordmark.svg" alt="">
+    <h2 data-field="title"></h2>
+    <div class="info-text" id="infoText"></div>
+    <footer>Designed by BP · EXEPUBLISHER*26</footer>
+  </article>
+</main>
+
+</body>
+</html>
