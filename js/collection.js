@@ -68,6 +68,10 @@ function select(i) {
   $('#infoText').innerHTML = '';
   for (const p of v.info) { const el = document.createElement('p'); el.textContent = p; $('#infoText').appendChild(el); }
   $('#orderLink').href = v.buy;
+  // the page colours follow the bottle's theme (the 3D backdrop fades by itself)
+  for (const t of new Set(VARIANTS.map(x => x.theme))) if (t.css) root.classList.toggle(t.css, t === v.theme);
+  root.style.setProperty('--edge', v.theme.edge);
+  document.querySelector('meta[name="theme-color"]').content = v.theme.edge;
   if (changed) {
     const box = $('#variant');
     box.classList.remove('swap'); void box.offsetWidth; box.classList.add('swap');

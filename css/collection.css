@@ -89,6 +89,24 @@
 #sheet-buy .btn-pill { margin-top: 3svh; width: 100%; max-width: 330px; min-height: 64px; }
 #sheet-buy[hidden] { display: none; }
 
+/* ---------- Doomsday theme: black and toxic green, metal lettering ---------- */
+html, body, #scene { transition: background-color .6s; }
+.theme-doom { --gold: #6dff7e; --bg-grad: none; }
+.theme-doom .glass { background-color: rgba(8, 48, 14, .26); }
+.theme-doom .dock-item { background-color: rgba(6, 40, 12, .3); }
+.theme-doom .sheet { background-color: rgba(2, 22, 6, .42); }
+.theme-doom .variant-name {
+  font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .01em;
+  font-size: clamp(28px, 9vw, 40px); line-height: 1; padding: 0 .1em .06em;
+  /* brushed metal, like the "DOOMSDAY" titles */
+  background: linear-gradient(180deg, #ffffff 0%, #dfe7df 38%, #8d9a8f 52%, #c9d4ca 70%, #f4fff4 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  text-shadow: none; filter: drop-shadow(0 0 12px rgba(70, 255, 95, .45)) drop-shadow(0 2px 2px rgba(0, 0, 0, .6));
+}
+.theme-doom .variant-sub { color: #8dff9a; text-shadow: 0 0 10px rgba(70, 255, 95, .5); }
+.theme-doom .pager button[aria-current="true"] { background: #8dff9a; box-shadow: 0 0 10px rgba(70, 255, 95, .7); }
+.theme-doom #sheet-buy .price-title { color: #fff; text-shadow: 0 0 22px rgba(70, 255, 95, .45); }
+
 /* Info */
 #sheet-info .wordmark { width: 48%; max-width: 200px; margin: 6px auto 12px; }
 #sheet-info h2 { margin: 0 0 10px; font-size: clamp(19px, 5.4vw, 23px); font-weight: 700; }

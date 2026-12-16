@@ -44,20 +44,66 @@ export function createCollection(canvas, variants, onProgress = () => {}) {
   const rimL = new THREE.DirectionalLight(0xffa050, 2.4); rimL.position.set(-8, 3, -7); scene.add(rimL);
   const rimR = new THREE.DirectionalLight(0xff8a35, 2.4); rimR.position.set(8, 3, -7); scene.add(rimR);
 
-  // amber backdrop glued to the camera (its edges match Safari's bars, see css/style.css --edge)
-  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false, depthWrite: false }));
-  {
-    const c = document.createElement('canvas'); c.width = 64; c.height = 1024;
+  // ---------- backdrops glued to the camera, one per theme (js/variants.js) ----------
+  // Sliding between bottles of different themes fades one backdrop into the next.
+  // Their top and bottom edges are the theme's --edge colour, which Safari also paints its bars in.
+  function paintBackdrop(theme) {
+    const w = theme.smoke ? 512 : 64, h = 1024;
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d');
-    const gr = x.createLinearGradient(0, 0, 0, 1024);
-    gr.addColorStop(0, '#170602'); gr.addColorStop(.04, '#170602'); gr.addColorStop(.28, '#4a1503'); gr.addColorStop(.42, '#6a2606');
-    gr.addColorStop(.535, '#94501c'); gr.addColorStop(.62, '#6a2606'); gr.addColorStop(.8, '#3c1103'); gr.addColorStop(.96, '#170602'); gr.addColorStop(1, '#170602');
-    x.fillStyle = gr; x.fillRect(0, 0, 64, 1024);
-    backdrop.material.map = new THREE.CanvasTexture(c);
-    backdrop.material.map.colorSpace = THREE.SRGBColorSpace;
-    backdrop.renderOrder = -1; backdrop.position.z = -90;
-    camera.add(backdrop);
+    const gr = x.createLinearGradient(0, 0, 0, h);
+    for (const [at, col] of theme.stops) gr.addColorStop(at, col);
+    x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    if (theme.smoke) {
+      // soft smoke: lots of faint glowing puffs, thickest around the green band, always the same pattern
+      let seed = 7;
+      const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      // light puffs and dark puffs, so the smoke has some shape instead of one flat glow
+      const puff = (op, rgb, n, a0, a1) => {
+        x.globalCompositeOperation = op;
+        for (let i = 0; i < n; i++) {
+          const py = h * (.5 + (rnd() + rnd() + rnd() - 1.5) * .5), px = w * rnd();
+          const r = w * (.06 + rnd() * .26), a = a0 + rnd() * (a1 - a0);
+          const g = x.createRadialGradient(px, py, 0, px, py, r);
+          g.addColorStop(0, `rgba(${rgb}, ${a})`); g.addColorStop(1, `rgba(${rgb}, 0)`);
+          x.save(); x.translate(px, py); x.scale(2, .6); x.translate(-px, -py);   // stretched sideways, like drifting smoke
+          x.fillStyle = g; x.fillRect(px - r, py - r, r * 2, r * 2); x.restore();
+        }
+      };
+      puff('source-over', '0, 8, 2', 90, .12, .3);
+      puff('screen', theme.smoke, 110, .02, .07);
+      // darker sides, so the light sits in the middle behind the bottle
+      x.globalCompositeOperation = 'multiply';
+      const v = x.createRadialGradient(w / 2, h * .52, w * .15, w / 2, h * .52, w * .95);
+      v.addColorStop(0, '#fff'); v.addColorStop(1, '#3a3a3a');
+      x.fillStyle = v; x.fillRect(0, 0, w, h);
+      // and back to exactly the edge colour at the very top and bottom
+      x.globalCompositeOperation = 'source-over';
+      for (const [y0, y1] of [[0, .07], [1, .93]]) {
+        const e = x.createLinearGradient(0, y0 * h, 0, y1 * h);
+        e.addColorStop(0, theme.edge); e.addColorStop(.55, theme.edge); e.addColorStop(1, theme.edge + '00');
+        x.fillStyle = e; x.fillRect(0, Math.min(y0, y1) * h, w, Math.abs(y1 - y0) * h);
+      }
+    }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    return t;
   }
+  const themes = [...new Set(variants.map(v => v.theme))];
+  const themeTex = themes.map(paintBackdrop);
+  // ONE solid backdrop that mixes two themes' pictures (a → b by k). It has to stay solid:
+  // the glass only refracts solid things, so a see-through layer would not show through the bottle.
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+    uniforms: { a: { value: themeTex[0] }, b: { value: themeTex[0] }, k: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform sampler2D a, b; uniform float k; varying vec2 vUv;
+      void main() { gl_FragColor = mix(texture2D(a, vUv), texture2D(b, vUv), k);
+      #include <colorspace_fragment>
+      }`,
+    toneMapped: false, depthWrite: false
+  }));
+  backdrop.renderOrder = -1; backdrop.position.z = -90;
+  camera.add(backdrop);
+  const rimCols = themes.map(t => t.rim.map(hex => new THREE.Color(hex))), tmpC = new THREE.Color();
 
   // ---------- layout ----------
   let H = 1, W = 1, PW = 1; // visible height / width at the bottles, and the "phone column" width
@@ -149,6 +195,18 @@ export function createCollection(canvas, variants, onProgress = () => {}) {
     // the row slides: follows the finger while dragging, glides into place after
     const goalPos = drag === null ? index : index - drag;
     pos = drag === null ? damp(pos, goalPos, 7, dt) : damp(pos, goalPos, 30, dt);
+
+    // how much of each theme is showing: follows the row as it slides (the two bottles nearest the middle)
+    const weight = themes.map(() => 0);
+    variants.forEach((v, i) => { weight[themes.indexOf(v.theme)] += Math.max(0, 1 - Math.abs(i - pos)); });
+    {
+      const i0 = clamp(Math.floor(pos), 0, variants.length - 1), i1 = Math.min(variants.length - 1, i0 + 1), u = backdrop.material.uniforms;
+      u.a.value = themeTex[themes.indexOf(variants[i0].theme)];
+      u.b.value = themeTex[themes.indexOf(variants[i1].theme)];
+      u.k.value = clamp(pos - i0, 0, 1);
+    }
+    rimL.color.setRGB(0, 0, 0); rimR.color.setRGB(0, 0, 0);
+    rimCols.forEach(([l, r], k) => { rimL.color.add(tmpC.copy(l).multiplyScalar(weight[k])); rimR.color.add(tmpC.copy(r).multiplyScalar(weight[k])); });
 
     const inspect = mode === 'inspect', sheet = mode === 'sheet';
     // how big the bottles are and where the middle one sits (as parts of the screen height)
