@@ -135,7 +135,10 @@ svg { display: block; }
 .view > * { pointer-events: auto; }
 
 .brand { position: relative; z-index: 2; text-align: center; padding-top: calc(var(--safe-t) + 7.2svh); pointer-events: none; }
-.brand .wordmark { width: 46vw; max-width: 260px; margin: 0 auto; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .25)); }
+/* --wm: the wordmark's width; the line under it sits a third of the wordmark's height below it, on every screen */
+.brand { --wm: min(46vw, 260px); }
+.brand .wordmark { width: var(--wm); margin: 0 auto; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .25)); }
+.brand .kicker { margin-top: calc(var(--wm) * .072); }
 .kicker {
   margin: 1.6svh 0 0; font-family: var(--thin); font-weight: 400; text-transform: uppercase;
   font-size: clamp(12px, 3.6vw, 16px); letter-spacing: .62em; padding-left: .62em; color: var(--ink);
@@ -143,8 +146,9 @@ svg { display: block; }
 .brand--small { padding-top: calc(var(--safe-t) + 3svh); }
 .brand--small .lockup { display: flex; align-items: flex-end; justify-content: center; gap: 6px; }
 .brand--small .icon { height: clamp(36px, 8.2vw, 46px); width: auto; }
-.brand--small .wordmark { width: 34vw; max-width: 200px; margin: 0; }
-.brand--small .kicker { margin-top: 1.2svh; font-size: clamp(11px, 3.2vw, 14px); }
+.brand--small { --wm: min(34vw, 200px); }
+.brand--small .wordmark { width: var(--wm); margin: 0; }
+.brand--small .kicker { margin-top: calc(var(--wm) * .072); font-size: clamp(11px, 3.2vw, 14px); }
 
 /* the "Reviews ⌄" / "Home ⌄" links */
 .scroll-cue {
@@ -356,7 +360,8 @@ svg { display: block; }
 @media (min-aspect-ratio: 3/4) {
   .view, .dock { --col: min(100vw, 56svh); }
   .view { left: calc(50% - var(--col) / 2); right: auto; width: var(--col); }
-  .brand .wordmark { width: calc(var(--col) * .46); }
+  .brand { --wm: calc(var(--col) * .46); }
+  .brand--small { --wm: calc(var(--col) * .34); }
 }
 
 @media (prefers-reduced-motion: reduce) {
