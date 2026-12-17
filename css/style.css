@@ -135,10 +135,11 @@ svg { display: block; }
 .view > * { pointer-events: auto; }
 
 .brand { position: relative; z-index: 2; text-align: center; padding-top: calc(var(--safe-t) + 7.2svh); pointer-events: none; }
-/* --wm: the wordmark's width; the line under it sits a third of the wordmark's height below it, on every screen */
-.brand { --wm: min(46vw, 260px); }
+/* --wm: the wordmark's width. The small line under it (ORIGINALE ...) is sized and placed from it, so the header
+   keeps the same proportions on every screen: letters ~4% of the wordmark's width tall, the line ~60% as wide */
+.brand { --wm: min(44vw, 250px); }
 .brand .wordmark { width: var(--wm); margin: 0 auto; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .25)); }
-.brand .kicker { margin-top: calc(var(--wm) * .072); }
+.brand .kicker { margin-top: calc(var(--wm) * .031); font-size: calc(var(--wm) * .0478); letter-spacing: .84em; padding-left: .84em; line-height: 1; }
 .kicker {
   margin: 1.6svh 0 0; font-family: var(--thin); font-weight: 400; text-transform: uppercase;
   font-size: clamp(12px, 3.6vw, 16px); letter-spacing: .62em; padding-left: .62em; color: var(--ink);
@@ -148,7 +149,7 @@ svg { display: block; }
 .brand--small .icon { height: clamp(36px, 8.2vw, 46px); width: auto; }
 .brand--small { --wm: min(34vw, 200px); }
 .brand--small .wordmark { width: var(--wm); margin: 0; }
-.brand--small .kicker { margin-top: calc(var(--wm) * .072); font-size: clamp(11px, 3.2vw, 14px); }
+.brand--small .kicker { font-size: calc(var(--wm) * .0478); }
 
 /* the "Reviews ⌄" / "Home ⌄" links */
 .scroll-cue {
@@ -360,7 +361,7 @@ svg { display: block; }
 @media (min-aspect-ratio: 3/4) {
   .view, .dock { --col: min(100vw, 56svh); }
   .view { left: calc(50% - var(--col) / 2); right: auto; width: var(--col); }
-  .brand { --wm: calc(var(--col) * .46); }
+  .brand { --wm: calc(var(--col) * .44); }
   .brand--small { --wm: calc(var(--col) * .34); }
 }
 
