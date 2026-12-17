@@ -1,6 +1,6 @@
 // =====================================================================
 //  The bottles in the collection, in the order you slide through them:
-//  Originale, AFG Sauce, Doomsday Loaded, Andoomronno. All use the
+//  Originale, AFG Sauce, Doomsday Loaded. All use the
 //  Originale 3D bottle; each special edition brings its own textures
 //  (assets/<edition>/, built by the scripts in print/<edition>/).
 //
@@ -110,19 +110,5 @@ const DOOMSDAY = {
 export const VARIANTS = [
   { ...ORIGINALE },
   AFG_SAUCE,
-  DOOMSDAY,
-  {
-    ...DOOMSDAY,
-    name: 'Andoomronno',
-    sub: 'Amaretto liqueur · Doom edition',
-    title: 'Andoomronno',
-    // the Doomsday bottle, its labels titled ANDOOMRONNO (build.ps1 -Andoom, build-back.ps1 -Andoom in print/doom-loaded)
-    label: { front: 'assets/andoomronno/label-front.jpg', orm: 'assets/andoomronno/label-front-orm.jpg',
-             back: 'assets/andoomronno/label-back.jpg', backOrm: 'assets/andoomronno/label-back-orm.jpg', tint: '#ffffff' },
-    cap: 'assets/andoomronno/regalia.jpg',
-    info: [
-      'The world’s favourite Doomsday fan amaretto, under its own name.',
-      'Forged in emerald shadow. The recipe stays locked away, known only to DOOM himself.'
-    ]
-  }
+  DOOMSDAY
 ];
