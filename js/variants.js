@@ -99,8 +99,8 @@ const DOOMSDAY = {
   // round the colour wheel by this many degrees. 88 = Doom green
   hue: 88,
   // collab header at the top: Andișuronno × partner.
-  // logo: put the partner's logo here (transparent PNG); until the file exists, the text shows instead
-  collab: { logo: 'assets/collab/avengers-doomsday.png', alt: 'Avengers: Doomsday', text: 'Doomsday', kicker: 'Special Edition' },
+  // logo: the partner's logo (transparent picture); without one, its name shows instead
+  collab: { logo: 'assets/collab/avengers-doomsday.webp', alt: 'Avengers: Doomsday', text: 'Doomsday', kicker: 'Limited Edition' },
   info: [
     'A special edition for the end of the world. The same Andișuronno, loaded for doomsday.',
     'Limited time only. When it’s gone, it’s gone, and so is everything else.'

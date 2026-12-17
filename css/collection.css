@@ -114,17 +114,15 @@ html, body, #scene { transition: background-color .6s; }
 #brand .collab { opacity: 0; transform: translateY(-8px) scale(.97); display: grid; justify-items: center; }
 #brand.is-collab .brand-main { opacity: 0; transform: translateY(8px) scale(.97); }
 #brand.is-collab .collab { opacity: 1; transform: none; }
+/* wordmark | partner logo, with LIMITED EDITION spaced out underneath */
 .collab-row {
-  display: grid; grid-template-columns: 1fr auto 1.15fr; align-items: center; gap: calc(var(--col, 100vw) * .035);
-  width: calc(var(--col, 100vw) * .86); max-width: 420px;
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: calc(var(--col, 100vw) * .06);
+  width: calc(var(--col, 100vw) * .9); max-width: 460px;
 }
 .collab-own { width: 100%; height: auto; filter: drop-shadow(0 2px 10px rgba(0, 0, 0, .35)); }
-.collab-x {
-  font-family: var(--thin); font-weight: 300; font-size: clamp(16px, 4.8vw, 22px); line-height: 1;
-  color: rgba(255, 255, 255, .75); padding-bottom: .1em;
-}
+.collab-x { width: 1.5px; height: clamp(42px, 13vw, 66px); background: rgba(255, 255, 255, .88); border-radius: 1px; }
 .collab-partner { display: grid; place-items: center; min-height: 1px; }
-.collab-partner img { width: auto; max-width: 100%; height: auto; max-height: 9svh; filter: drop-shadow(0 0 14px rgba(70, 255, 95, .28)); }
+.collab-partner img { width: 100%; height: auto; max-height: 12svh; object-fit: contain; filter: drop-shadow(0 0 14px rgba(70, 255, 95, .28)); }
 .collab-partner b { display: none; }
 .collab-partner.no-logo img { display: none; }
 /* no logo file yet: the partner's name in metal letters */
@@ -135,7 +133,10 @@ html, body, #scene { transition: background-color .6s; }
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 0 10px rgba(70, 255, 95, .45)) drop-shadow(0 2px 2px rgba(0, 0, 0, .6));
 }
-#brand .collab .kicker { margin-top: 1.5svh; font-size: clamp(10px, 2.9vw, 13px); color: #b9ffc2; }
+#brand .collab .kicker {
+  margin-top: 2.2svh; padding-left: .55em; font-family: var(--thin); font-weight: 300; font-size: clamp(11px, 3.5vw, 15px);
+  letter-spacing: .55em; text-transform: uppercase; color: #fff;
+}
 
 /* ---------- AFG theme: the kebab shop's lime and yellow, its green-and-white sign ---------- */
 .theme-afg { --gold: #f6ea2c; --bg-grad: none; }
@@ -158,8 +159,6 @@ html, body, #scene { transition: background-color .6s; }
   background: #fff; -webkit-background-clip: border-box; background-clip: border-box; color: #1f9a3a;
   filter: drop-shadow(0 3px 0 #0d4f1c);
 }
-.theme-afg #brand .collab .kicker { color: #f7f06c; }
-.theme-afg .collab-x { color: rgba(255, 255, 255, .9); }
 
 /* Info */
 #sheet-info .wordmark { width: 48%; max-width: 200px; margin: 6px auto 12px; }
