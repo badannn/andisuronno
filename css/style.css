@@ -93,7 +93,7 @@ svg { display: block; }
   background: var(--edge) radial-gradient(120% 60% at 50% 52%, #2c1608 0%, #160803 55%, var(--edge) 100%);
   transition: opacity .8s var(--ease), visibility .8s;
 }
-#splash.done { opacity: 0; visibility: hidden; }
+#splash.done { opacity: 0; visibility: hidden; pointer-events: none; }
 /* the logo is used as a stencil; the white rises from the bottom as --p goes 0% → 100% */
 .splash-logo {
   --p: 0%;
@@ -144,6 +144,11 @@ svg { display: block; }
   margin: 1.6svh 0 0; font-family: var(--thin); font-weight: 400; text-transform: uppercase;
   font-size: clamp(12px, 3.6vw, 16px); letter-spacing: .62em; padding-left: .62em; color: var(--ink);
 }
+/* tapping the logo opens the collection page (collection.html). The header lets touches through, the logo itself doesn't;
+   ::after is a bit of invisible room around it for fingers */
+.logo-link { display: block; position: relative; width: max-content; margin: 0 auto; pointer-events: auto; -webkit-tap-highlight-color: transparent; }
+.logo-link::after { content: ""; position: absolute; inset: -12px -14px; }
+#view-bottle.focused .logo-link { pointer-events: none; }
 .brand--small { padding-top: calc(var(--safe-t) + 3svh); }
 .brand--small .lockup { display: flex; align-items: flex-end; justify-content: center; gap: 6px; }
 .brand--small .icon { height: clamp(36px, 8.2vw, 46px); width: auto; }

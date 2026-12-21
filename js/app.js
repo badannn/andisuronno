@@ -234,7 +234,8 @@ function setTilt(x, y) {
 // Safari only shows the permission prompt from a real tap. If the first touch was a scroll or a swipe
 // it refuses (throws), so keep asking on later taps until there is an actual yes or no.
 let askedMotion = false, asking = false;
-function askMotion() {
+function askMotion(e) {
+  if (e?.target?.closest?.('.logo-link')) return; // that tap leaves for the collection page, which asks by itself
   if (askedMotion || asking) return;
   const DOE = window.DeviceOrientationEvent;
   if (DOE && typeof DOE.requestPermission === 'function') {
