@@ -87,6 +87,8 @@ function showCollab(c) {
   $('#brand').classList.toggle('is-collab', !!c);
   $('#brand .collab').setAttribute('aria-hidden', c ? 'false' : 'true');
   $('#brand .brand-main').setAttribute('aria-hidden', c ? 'true' : 'false');
+  // only the header you can see takes taps (they lie on top of each other)
+  $('#brand .collab').inert = !c; $('#brand .brand-main').inert = !!c;
   if (!c) return;
   if (!c.logo) { collabPartner.classList.add('no-logo'); collabLogo.removeAttribute('src'); }   // no logo at all: the name
   else if (collabLogo.getAttribute('src') !== c.logo) { collabPartner.classList.add('no-logo'); collabLogo.src = c.logo; }
@@ -307,7 +309,8 @@ function setTilt(x, y) {
   root.style.setProperty('--ty', y.toFixed(3));
 }
 let askedMotion = false, asking = false;
-function askMotion() {
+function askMotion(e) {
+  if (e?.target?.closest?.('.logo-link')) return; // that tap leaves for the main site, which asks by itself
   if (askedMotion || asking) return;
   const DOE = window.DeviceOrientationEvent;
   if (DOE && typeof DOE.requestPermission === 'function') {

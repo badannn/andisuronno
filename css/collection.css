@@ -15,6 +15,9 @@
 /* everything that steps aside when a card opens or a bottle is inspected */
 .collection .brand, .variant, .dock, .nav-arrow { transition: opacity .45s var(--ease), translate .6s var(--ease); }
 .has-sheet .brand, .inspecting .brand { opacity: 0; translate: 0 -12px; }
+/* the logo leads back to the main site (.logo-link is in css/style.css); not while the header is stepped aside */
+.has-sheet .logo-link, .inspecting .logo-link { pointer-events: none; }
+.collab-row .logo-link { width: 100%; }
 .has-sheet .variant, .has-sheet .dock,
 .inspecting .variant, .inspecting .dock, .inspecting .nav-arrow { opacity: 0; translate: 0 18px; pointer-events: none; }
 .inspecting .nav-arrow { translate: 0; }
